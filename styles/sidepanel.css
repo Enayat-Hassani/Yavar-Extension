@@ -192,6 +192,38 @@ html, body {
   display: block;
 }
 
+/* Ideas' second chat (panel/sidechat.js): laid out at full size so the site
+   types and renders, but unseen and unclickable under the main one */
+.side-chat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* The chat view while Ideas runs two chats: both shown, the open one first,
+   stacked in a narrow panel and side by side in a wide one */
+.iframe-container.has-side-chat #ai-frame,
+.iframe-container.has-side-chat .side-chat {
+  position: static;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  height: auto;
+  opacity: 1;
+  pointer-events: auto;
+  z-index: auto;
+}
+.iframe-container.has-side-chat .side-chat { border-top: 1px solid var(--border); }
+@media (min-width: 560px) {
+  .iframe-container.has-side-chat { flex-direction: row; }
+  .iframe-container.has-side-chat .side-chat { border-top: none; border-left: 1px solid var(--border); }
+}
+
 /* Loading State */
 .loading-state {
   position: absolute;
@@ -1365,6 +1397,22 @@ button.lens-item:focus-visible {
 
 .thread-q:first-child { margin-top: 0; }
 
+/* Ideas: both chats answer one round. The round's prompt sits centred
+   between the pairs, where the two chats split and join again. */
+.thread-pair { display: grid; column-gap: var(--sp-5); align-items: start; }
+.thread-pair > .answer-card { min-width: 0; }
+.thread-q:has(+ .thread-pair), .thread-pair + .thread-q {
+  align-self: center;
+  border-radius: var(--r-xl);
+}
+@media (min-width: 520px) {
+  .thread-pair { grid-template-columns: 1fr 1fr; }
+  .thread-pair > .answer-card + .answer-card {
+    padding-left: var(--sp-5);
+    border-left: 1px solid var(--border);
+  }
+}
+
 /* Answers read like the chat itself: no box, just text */
 .thread-body .answer-card {
   margin-top: var(--sp-3);
@@ -1872,6 +1920,10 @@ button.lens-item:focus-visible {
 .md-table { margin: 8px 0 10px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
 .md-table table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .md-table th, .md-table td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+/* .md wraps "anywhere", which squeezes columns to one character; here cells keep
+   whole words and the wrapper scrolls sideways instead */
+.md-table td { min-width: 9em; overflow-wrap: normal; }
+.md-table td code { white-space: nowrap; }
 .md-table th { font-weight: 600; background: var(--bg-secondary); white-space: nowrap; }
 .md-table tr:last-child td { border-bottom: none; }
 .md del { color: var(--text-secondary); }

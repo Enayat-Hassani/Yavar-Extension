@@ -171,7 +171,7 @@ export class ComposerPart {
   clearComposerTool() {
     if (!this.composerTool) return;
     if (this.composerTool === 'coach') this._coach = null;
-    if (this.composerTool === 'ideas') this._ideas = null;
+    if (this.composerTool === 'ideas') this.endIdeas();
     this.composerTool = null;
     this.renderComposer();
   }

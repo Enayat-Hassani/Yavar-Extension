@@ -56,13 +56,78 @@ export function ideaSteps(edits = {}) {
 // A round you answer must carry what you typed; a round that runs on its own needs none
 export const lacksText = (step, body) => !step.auto && !/\{\{\s*text\s*\}\}/.test(body);
 
+// `second`: the chat that runs beside the open one ('auto', 'off' or a model id)
 export async function loadIdeas() {
   const { [IDEAS_KEY]: saved } = await chrome.storage.sync.get(IDEAS_KEY);
-  return { prompts: saved?.prompts || {} };
+  return { prompts: saved?.prompts || {}, second: saved?.second || 'auto' };
 }
 
 // The prompt for one step, with what you typed in place of {{text}}
 export function ideasPrompt(step, text = '') {
   // A function, so a $ in what you typed is not read as a replacement pattern
   return step.body.replace(/\{\{\s*text\s*\}\}/g, () => String(text).trim());
+}
+
+// Two chats (panel/labs.js ideasBoth): both scan, both make ideas with the
+// other's findings, each reviews the other's ideas once, and the open chat
+// (A) merges the two sides. Each chat has its own conversation, so a prompt
+// carries only what that chat hasn't seen: the other chat's answer.
+
+// The chat that runs beside the open one: a built-in chat (custom models have
+// no bridge to read answers with), enabled, not the open one
+export function pickSecond(models, homeId, choice = 'auto') {
+  if (choice === 'off') return null;
+  const ok = models.filter(m => m.enabled && !m.custom && m.id !== homeId);
+  return (choice === 'auto' ? ok[0] : ok.find(m => m.id === choice)) || null;
+}
+
+// An answer pasted into the other chat, cut so the message box takes it
+export const CLIP_CHARS = 12000;
+export function clip(text) {
+  const t = String(text || '').trim();
+  return t.length > CLIP_CHARS ? t.slice(0, CLIP_CHARS) + '\n[… the rest was cut]' : t;
+}
+
+// The ideas round in one chat, with what the other chat's scan found.
+// `letter` (A or B) keeps the two sides' numbers apart.
+export function withFindings(body, otherFindings, letter) {
+  return `Another assistant researched the same topic separately and found these. Use them alongside your own findings:
+
+${clip(otherFindings)}
+
+${body}
+
+Number your ideas ${letter}1, ${letter}2… instead of I1, I2….`;
+}
+
+// One chat reviews the other's ideas, once
+export function exchangePrompt(otherIdeas, letter) {
+  return `Another assistant made these ideas on the same topic, without seeing yours:
+
+${clip(otherIdeas)}
+
+Review them as a demanding critic:
+1. The three weakest, and why each is weak (generic, already exists, won't work).
+2. What it missed: angles or findings none of its ideas use.
+3. Three new ideas it was unlikely to think of, numbered ${letter}X1, ${letter}X2, ${letter}X3, each one sentence with the method or finding it builds on.`;
+}
+
+// The open chat (A) merges both sides into the list you pick from.
+// `otherReview` is null when the other chat's review didn't arrive.
+export function mergePrompt(otherIdeas, otherReview) {
+  return `Here is the other assistant's side. Its ideas (B1…):
+
+${clip(otherIdeas)}
+${otherReview ? `
+Its review of your ideas, with its own new ones (BX1…):
+
+${clip(otherReview)}
+` : ''}
+Merge both sides (your ideas A…, your new ones AX…, its ideas B…${otherReview ? ' and its new ones BX…' : ''}) into one list numbered I1, I2…:
+- Join ideas that are the same at heart; keep the clearer wording.
+- Leave out ideas a review showed to be weak, and name them in one line at the end.
+- Tag each idea: [both] if both sides had it, [only A], [only B], or [from critique] for AX and BX ideas.
+- First the ideas only one side had that the other side's review did not knock down; [both] ideas last, since two assistants landing on the same idea suggests it is obvious.
+
+For each: its I number, one sentence, the tag, and the numbers it came from (e.g. A3, B5).`;
 }

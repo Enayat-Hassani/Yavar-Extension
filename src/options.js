@@ -167,6 +167,8 @@ class OptionsPage {
       if (id) { delete this.review[id]; this.persistReview(); this.renderReview(); }
     });
     this.ideasList = document.getElementById('ideas-steps');
+    this.ideasSecond = document.getElementById('ideas-second');
+    this.ideasSecond?.addEventListener('change', () => { this.ideas.second = this.ideasSecond.value; this.persistIdeas(); });
     this.ideasList?.addEventListener('input', (e) => this.handleIdeasEdit(e));
     this.ideasList?.addEventListener('click', (e) => {
       const id = e.target.closest('[data-reset-idea]')?.dataset.resetIdea;
@@ -243,6 +245,7 @@ class OptionsPage {
     this.defaultAiSelect.innerHTML = enabled.map(m =>
       `<option value="${this.escapeHtml(m.id)}">${this.escapeHtml(m.name)}</option>`).join('');
     if (enabled.some(m => m.id === this.currentModelId)) this.defaultAiSelect.value = this.currentModelId;
+    this.renderIdeasSecond();
 
     this.modelsList.innerHTML = this.models.map(m => `
       <div class="model-row">
@@ -579,7 +582,8 @@ class OptionsPage {
           const body = parsed.ideas.prompts?.[s.id];
           if (typeof body === 'string' && body.trim() && !lacksText(s, body)) prompts[s.id] = body;
         }
-        this.ideas = { prompts };
+        const second = typeof parsed.ideas.second === 'string' ? parsed.ideas.second : 'auto';
+        this.ideas = { prompts, second };
         await this.persistIdeas();
         this.renderIdeas();
       }
@@ -773,6 +777,7 @@ class OptionsPage {
   // ===== Ideas rounds =====
   // Only edited rounds are stored, as with the coach's steps
   renderIdeas() {
+    this.renderIdeasSecond();
     if (!this.ideasList) return;
     this.ideasList.innerHTML = ideaSteps(this.ideas.prompts).map((s, i) => `
       <div class="template-card">
@@ -784,6 +789,15 @@ class OptionsPage {
         <p class="coach-step-error" role="alert" hidden>Keep {{text}}: it carries what you type for this round.</p>
       </div>`).join('');
     this.ideasList.querySelectorAll('textarea').forEach(fitHeight);
+  }
+
+  // Built-in chats only: a custom model has no bridge to read its answers
+  renderIdeasSecond() {
+    if (!this.ideasSecond || !this.ideas) return;
+    const chats = this.models.filter(m => m.enabled && !m.custom);
+    this.ideasSecond.innerHTML = [['auto', 'Automatic'], ['off', 'Off (one chat)'], ...chats.map(m => [m.id, m.name])]
+      .map(([v, n]) => `<option value="${this.escapeHtml(v)}">${this.escapeHtml(n)}</option>`).join('');
+    this.ideasSecond.value = [...this.ideasSecond.options].some(o => o.value === this.ideas.second) ? this.ideas.second : 'auto';
   }
 
   handleIdeasEdit(e) {

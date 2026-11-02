@@ -77,10 +77,10 @@ test('an Ideas round edited in Settings is kept alone, can be reset, and keeps {
     // A round that runs on its own needs no {{text}}
     await page.locator('[data-idea="diverge"]').fill('Two ideas.');
     await wait(page, 700);
-    assert.deepEqual(await stored(), { prompts: { critique: 'Develop these: {{text}}. Be brief.', diverge: 'Two ideas.' } });
+    assert.deepEqual(await stored(), { prompts: { critique: 'Develop these: {{text}}. Be brief.', diverge: 'Two ideas.' }, second: 'auto' });
     await page.locator('[data-reset-idea="diverge"]').click();
     await wait(page, 700);
-    assert.deepEqual(await stored(), { prompts: { critique: 'Develop these: {{text}}. Be brief.' } });
+    assert.deepEqual(await stored(), { prompts: { critique: 'Develop these: {{text}}. Be brief.' }, second: 'auto' });
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });

@@ -3,6 +3,7 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 import { loadApiConfig, buildRoute, askRoute, askWithBudget } from '../utils/llm.js';
+import { replyFailure } from '../utils/chatReply.js';
 
 // Characters sent to and read from one chat before Yavar goes on in a new
 // one: long chats get slow, forget their start, and hit free-plan limits
@@ -180,14 +181,7 @@ export class ChatPart {
       try { req.onProgress?.(data.text || ''); } catch (e) { /* UI errors shouldn't kill the request */ }
       return true;
     }
-    const fail = {
-      ANSWER_CAPTURE_FAILED: data.reason === 'no-messages' ? 'no answer in the chat yet' : 'could not read the answer',
-      ANSWER_WATCH_FAILED: 'answer reading is not supported on this model',
-      ANSWER_WATCH_NOT_SENT: "the chat didn't send the message (open the chat with 💬 and press send there)",
-      ANSWER_WATCH_STALLED: 'no reply from the AI',
-      ANSWER_WATCH_TIMEOUT: 'no reply from the AI',
-      ANSWER_WATCH_ERROR: `the chat showed "${String(data.message || 'an error').slice(0, 100)}"`
-    }[data.action];
+    const fail = replyFailure(data);
     const plain = data.action === 'CHAT_STATE' || data.action === 'TEMP_CHAT_STARTED';
     if (data.action !== 'ANSWER_SETTLED' && data.action !== 'ANSWER_CAPTURED' && !fail && !plain) return false;
     this._chatRequests.delete(data.requestId);

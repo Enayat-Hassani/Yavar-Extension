@@ -682,6 +682,7 @@ class YavarSidePanel {
     document.getElementById('chat-bar')?.classList.toggle('hidden', view !== 'chat');
     if (view !== 'app') this.closePicker();
     if (view === 'app') setTimeout(() => this.threadInput?.focus({ preventScroll: true }), 0);
+    this.layoutChats();
   }
 
   hasMessages() {
@@ -750,7 +751,7 @@ class YavarSidePanel {
     this.composerItems = [];
     this.composerTool = null;
     this._coach = null;
-    this._ideas = null;
+    this.endIdeas();
     this.renderComposer();
     this._freshChatNext = true;
     this._threadId = (this._threadId || 0) + 1;
@@ -769,6 +770,7 @@ class YavarSidePanel {
   // Stop waiting for the answer (the chat may still finish it; "Open chat" shows it)
   stopThread() {
     if (!this.threadBusy()) return;
+    this._ideas?.side?.stop();
     if (this._apiAbort) { this._apiAbort.abort(); return; }
     this.postToChat({ action: 'STOP_WATCH' });
     this.cancelChatRequests('stopped');
