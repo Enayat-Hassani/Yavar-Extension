@@ -7,6 +7,7 @@ import { icon } from './utils/icons.js';
 import { idbGet } from './utils/idb.js';
 import { loadApiConfig, buildRoute } from './utils/llm.js';
 import { parseGitHubUrl } from './utils/github.js';
+import { esc } from './utils/markdown.js';
 import { ChatPart } from './panel/chat.js';
 import { AnswersPart } from './panel/answers.js';
 import { RepoPart } from './panel/repo.js';
@@ -564,11 +565,7 @@ class YavarSidePanel {
   }
 
   escapeHtml(s) {
-    return (s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return esc(s ?? '');
   }
 
   // The main screen. Conversations run in the chat behind it (a private one

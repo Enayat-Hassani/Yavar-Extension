@@ -206,7 +206,8 @@ class YavarContentHandler {
   escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text == null ? '' : String(text);
-    return div.innerHTML;
+    // innerHTML leaves quotes alone; escape them too so the result is safe in attributes
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   menuVisible() {

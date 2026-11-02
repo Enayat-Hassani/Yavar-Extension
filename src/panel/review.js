@@ -202,7 +202,7 @@ export class ReviewPart {
     const name = this.repoTree?.repo;
     if (!st || !name) return;
     const up = base === 'upstream' && st.upstream;
-    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Comparing the files with ${up ? st.upstream.name : 'your last commit'}…</div>`;
+    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Comparing the files with ${up ? this.escapeHtml(st.upstream.name) : 'your last commit'}…</div>`;
     const change = { local: true, owner: '', repo: name, ref: '', kind: 'local', title: '', base: up ? 'unpushed' : 'uncommitted',
       sha: up ? st.upstream.sha : st.sha,
       label: up ? `Not pushed · since ${st.upstream.name}` : 'Not committed yet',

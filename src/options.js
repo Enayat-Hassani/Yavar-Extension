@@ -6,6 +6,7 @@ import { COACH_KEY, coachSteps, lacksAttempt, loadCoach } from './utils/coach.js
 import { IDEAS_KEY, ideaSteps, lacksText, loadIdeas } from './utils/ideas.js';
 import { PROMPTS_KEY, editableIntents, loadEdits } from './utils/intents.js';
 import { pingMorfia } from './utils/material.js';
+import { esc } from './utils/markdown.js';
 import { OPENROUTER_BASE, DEFAULT_MONTHLY_CAP, isFreeModel, loadApiConfig, buildRoute, askWithBudget, loadSpend, spentThisMonth } from './utils/llm.js';
 
 const DEFAULT_SETTINGS = {
@@ -887,10 +888,7 @@ class OptionsPage {
   }
 
   escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text == null ? '' : String(text);
-    // innerHTML escapes &, <, > but not quotes — escape them too for attribute safety
-    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    return esc(text ?? '');
   }
 }
 
