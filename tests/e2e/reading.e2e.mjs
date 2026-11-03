@@ -44,8 +44,8 @@ test('a change leads with judging it, and what the bar has no room for waits in 
       return { dock, more: shown() };
     });
     // Each change is explained line by line as it opens, so Lines comes after judging it
-    assert.deepEqual(r.dock, ['Bugs', 'Improve', 'Explain', 'Lines']);
-    assert.deepEqual(r.more, ['Bugs', 'Improve', 'Explain', 'Lines', 'How to test it', 'Quiz me', 'Write it yourself']);
+    assert.deepEqual(r.dock, ['Bugs', 'Improve', 'Explain', 'Lines', 'Tests']);
+    assert.deepEqual(r.more, ['Bugs', 'Improve', 'Explain', 'Lines', 'Tests', 'Quiz me', 'Write it yourself']);
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });
