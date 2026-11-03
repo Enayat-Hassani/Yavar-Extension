@@ -1,0 +1,145 @@
+/* Yavar - design tokens. The one place colours, type, space, shape and motion
+   are defined, loaded first by the panel, the reader and Settings.
+   Palette from the icon: a near-black tile and one blue. */
+
+:root {
+  /* Surfaces: page, grouped fill, deeper fill; cards sit on --surface */
+  --bg-primary: #f6f7f9;
+  --bg-secondary: #eef0f3;
+  --bg-tertiary: #e6e8ee;
+  --surface: #ffffff;
+  --surface-soft: rgba(255, 255, 255, 0.6);
+  --surface-glass: rgba(255, 255, 255, 0.92);
+  --glass-bg: rgba(238, 240, 243, 0.85);
+  --glass-blur: blur(12px);
+  --text-primary: #17181c;
+  --text-secondary: #62666f;      /* 5.4:1 on --bg-primary */
+  --border: rgba(23, 24, 28, 0.14);   /* card and part edges: about 1.35:1 on --bg-primary */
+  /* One accent. 5.1:1 on --bg-primary, so it can be small text */
+  --accent: #2563d9;
+  --accent-hover: #3170e0;
+  --on-accent: #ffffff;           /* text and ticks on accent or success fills */
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-press: color-mix(in srgb, var(--accent) 86%, black);
+  /* Your own messages in the thread: a blue tint, so they never read as an answer */
+  --user-bubble: #dfe8fa;
+  /* Accent for small text on a tint: 4.5:1 or better on --accent-soft */
+  --accent-ink: color-mix(in srgb, var(--accent) 85%, black);
+  /* Hover on a row, visible on any surface in either theme */
+  --fill-hover: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  /* Held down: one step deeper than hover */
+  --fill-press: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  /* State colours: only for state, never decoration */
+  --success: #34c759;
+  --danger: #ff3b30;
+  --warning: #b25e00;
+  /* Green and red for small text (diff counts): 4.5:1 or better on --bg-primary */
+  --success-ink: color-mix(in srgb, var(--success) 60%, black);
+  --danger-ink: color-mix(in srgb, var(--danger) 75%, black);
+  /* Model marks: whose chat it is. None may equal the accent. */
+  --brand-neutral: #62666f;
+  --brand-chatgpt: #0b7f63;
+  --brand-claude: #b85a3a;
+  --brand-gemini: linear-gradient(135deg, #4285f4, #9b72cb);
+  --brand-api: #1d1d1f;           /* the icon's tile: models Yavar calls itself */
+  /* Code colours (Xcode-like), used by the editors' "yavar" theme */
+  --cm-keyword: #ad3da4;
+  --cm-string: #c41a16;
+  --cm-comment: #707f8c;
+  --cm-number: #1c00cf;
+  --cm-def: #0f68a0;
+  --cm-builtin: #804fb8;
+  --cm-property: #3e8087;
+
+  /* Type: system sans for everything, mono for code. Answers have their own
+     token so the reading face can change without touching the chrome. */
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --font-reading: var(--font-ui);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* A closed scale: captions, secondary, chrome, reading, titles, headline */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 16px;
+  --fs-2xl: 22px;
+  --lh-read: 1.6;
+
+  /* Space: a 4px grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  /* Shape: four radii and a pill */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 18px;
+  --r-pill: 999px;
+  /* Elevation: resting, floating, overlay */
+  --shadow-sm: 0 1px 2px rgba(16, 18, 24, 0.06);
+  --shadow-md: 0 4px 16px rgba(16, 18, 24, 0.08);
+  --shadow-lg: 0 12px 40px rgba(16, 18, 24, 0.12), 0 2px 6px rgba(16, 18, 24, 0.04);
+  /* Motion: colour changes are quick, things that appear take a beat,
+     sheets and messages travel. One easing for arrivals. */
+  --dur-quick: 140ms;
+  --dur-base: 200ms;
+  --dur-slow: 300ms;
+  --ease-std: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Layers over the panel, lowest first. Values inside one component (2-5)
+     stay local to it. */
+  --z-loading: 10;
+  --z-app: 40;
+  --z-chat-bar: 44;
+  --z-notes: 50;
+  --z-history: 60;
+  --z-sheet: 67;
+  --z-run: 68;        /* the run panel opens over a sheet */
+  --z-lens: 550;
+  --z-toast: 1000;
+  color-scheme: light;
+}
+
+/* Dark follows the OS, matching the embedded chat sites. No pure black or
+   white; the accent is lighter and softer so it does not glare. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-primary: #131418;
+    --bg-secondary: #1c1d23;
+    --bg-tertiary: #2b2d36;
+    --surface: #1c1d23;
+    --surface-soft: rgba(255, 255, 255, 0.05);
+    --surface-glass: rgba(28, 29, 35, 0.94);
+    --glass-bg: rgba(28, 29, 35, 0.85);
+    --text-primary: #ecedf1;
+    --text-secondary: #9a9ea9;
+    --border: rgba(255, 255, 255, 0.12);
+    --accent: #6ea0ff;
+    --accent-hover: #85b0ff;
+    --on-accent: #101218;
+    --accent-ink: #8fb5ff;
+    --user-bubble: #22304a;
+    --success: #30d158;
+    --danger: #ff453a;
+    --warning: #ffb340;
+    --success-ink: var(--success);
+    --danger-ink: var(--danger);
+    --brand-neutral: #9a9ea9;
+    --brand-api: #2b2d36;
+    --cm-keyword: #ff7ab2;
+    --cm-string: #ff8170;
+    --cm-comment: #7f8c98;
+    --cm-number: #d9c97c;
+    --cm-def: #6bdfff;
+    --cm-builtin: #dabaff;
+    --cm-property: #78c2b3;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+    color-scheme: dark;
+  }
+}
