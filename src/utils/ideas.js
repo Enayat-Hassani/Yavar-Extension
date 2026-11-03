@@ -24,13 +24,15 @@ Reply with numbered findings (F1, F2…), one or two sentences each, with the so
 5. First principles: rebuild from the basic need, ignoring how it is done today.
 6. Extreme user: design for the most demanding or unusual user, then bring it back.
 
-Number the ideas (I1, I2…). For each: one sentence, the method, and the findings it builds on. Leave out anything your research showed already exists, and anything a quick search would find in the first results.`
+Number the ideas (I1, I2…). For each: one sentence, the method, and the findings it builds on. Leave out the generic ones, anything a quick search would find in the first results, and, if the topic asks for something original, anything your research showed already exists.`
   },
   {
     id: 'critique', name: 'Critique', ask: 'Which ideas or directions should I develop? (numbers or words)',
     body: `Develop these: {{text}}
 
-For each one, search the web to check whether it, or something close, already exists, and say what you found. Then score it 1-5 on novelty and on feasibility, with one line of reasoning each. Drop the ones that turn out generic or already done, and say why. Keep at most five.`
+First say in one line what these ideas are for (read it from the topic: a portfolio piece, a product, research, a work fix, something personal), and pick the 4 or 5 criteria that matter for that purpose. Novelty is one only when originality is the point; for most purposes it is not, and "someone already did it" is then useful (what to reuse, what to beat), not a reason to drop an idea.
+
+For each idea, search the web to check whether it, or something close, already exists, and say what you found. Then split your criteria in two: gates that rule an idea out if it fails (data or tools you can actually get, it can be tested or built at the size you have, it can fail without wasting the effort), and rankers that only order the survivors. Score each idea 1-5 on every criterion, one line of reasoning each. Drop the ones that fail a gate and say why. Keep at most five.`
   },
   {
     id: 'deepen', name: 'Deepen', auto: true,
