@@ -22,6 +22,7 @@ import { CapturePart } from './panel/capture.js';
 import { HistoryPart } from './panel/history.js';
 import { NotesPart } from './panel/notes.js';
 import { LabsPart } from './panel/labs.js';
+import { ImageBridgePart } from './panel/imagebridge.js';
 
 // One name for it wherever it is offered (start page, ⋯, the / list)
 const REVIEW_NAME = 'Changes in a folder';
@@ -72,6 +73,7 @@ class YavarSidePanel {
     this.bindEvents();
     this.loadCurrentAI();
     this.setupIframeMessageListener();
+    this.startImageBridge();
     this.setupStorageListener();
     this.loadPromptTemplates();
     this.initCodeMirror();
@@ -990,7 +992,7 @@ class YavarSidePanel {
 
 // The panel's features live in src/panel/, one class of methods each; their
 // methods join the panel's here, so each keeps `this` as the panel.
-for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
+for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart, ImageBridgePart]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part.prototype))) {
     if (name === 'constructor') continue;
     if (name in YavarSidePanel.prototype) throw new Error(`${part.name}.${name} is defined twice`);

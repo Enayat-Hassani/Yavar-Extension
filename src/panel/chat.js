@@ -182,7 +182,7 @@ export class ChatPart {
       return true;
     }
     const fail = replyFailure(data);
-    const plain = data.action === 'CHAT_STATE' || data.action === 'TEMP_CHAT_STARTED';
+    const plain = /^(CHAT_STATE|TEMP_CHAT_STARTED|IMAGE_READY)$/.test(data.action);
     if (data.action !== 'ANSWER_SETTLED' && data.action !== 'ANSWER_CAPTURED' && !fail && !plain) return false;
     this._chatRequests.delete(data.requestId);
     clearTimeout(req.timer);

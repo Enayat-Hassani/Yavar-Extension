@@ -696,6 +696,45 @@
       !!document.querySelector('.temporary-chat-card');
   }
 
+  // ---- Generated pictures, for Claude Code's image jobs (panel/imagebridge.js) ----
+  // Best-effort like the selectors above; any new large picture is the fallback
+  const IMAGE_SELECTORS = {
+    chatgpt: 'img[alt*="generated image" i]',
+    gemini: 'generated-image img, single-image img'
+  };
+
+  // Wait for a picture that wasn't on the page when the watch began, once
+  // the reply has finished and the picture has stopped changing, then post it
+  async function watchForImage(requestId) {
+    const seen = new Set([...document.images].map(i => i.src));
+    const isNew = i => i.complete && i.src && !seen.has(i.src) && i.naturalWidth >= 256;
+    const end = Date.now() + 180000;
+    let last = null, since = 0;
+    while (Date.now() < end) {
+      await new Promise(r => setTimeout(r, 1500));
+      const hinted = [...document.querySelectorAll(IMAGE_SELECTORS[detectPlatform()] || ':not(*)')];
+      const big = [...document.images].filter(i => i.naturalWidth >= 512 && i.naturalHeight >= 512);
+      const img = [...hinted, ...big].filter(isNew).pop();
+      if (!img || document.querySelector(STOP_SELECTORS)) { last = null; continue; }
+      // ChatGPT sharpens the picture in steps; take it once it stays the same
+      if (img.src !== last) { last = img.src; since = Date.now(); continue; }
+      if (Date.now() - since < 4000) continue;
+      let dataUrl = null;
+      try {
+        const blob = await (await fetch(img.src, { credentials: 'include' })).blob();
+        dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      } catch (e) { /* another origin: the panel fetches src itself */ }
+      postToYavar({ action: 'IMAGE_READY', requestId, dataUrl, src: img.src });
+      return;
+    }
+    postToYavar({ action: 'IMAGE_FAILED', requestId });
+  }
+
   // Listen for postMessage from sidepanel
   window.addEventListener('message', (event) => {
     if (!isFromYavar(event)) return;
@@ -767,6 +806,10 @@
       (detectPlatform() === 'gemini' ? startGeminiTempChat() : Promise.resolve(false))
         .catch(() => false)
         .then(ok => postToYavar({ action: 'TEMP_CHAT_STARTED', requestId, ok }));
+    }
+
+    if (event.data?.action === 'WATCH_FOR_IMAGE') {
+      watchForImage(event.data.requestId);
     }
 
     if (event.data?.action === 'STOP_WATCH') {

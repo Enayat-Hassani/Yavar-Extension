@@ -8,6 +8,7 @@ export function replyFailure(data) {
     ANSWER_WATCH_NOT_SENT: "the chat didn't send the message (open the chat with 💬 and press send there)",
     ANSWER_WATCH_STALLED: 'no reply from the AI',
     ANSWER_WATCH_TIMEOUT: 'no reply from the AI',
+    IMAGE_FAILED: 'no picture appeared in the chat',
     ANSWER_WATCH_ERROR: `the chat showed "${String(data.message || 'an error').slice(0, 100)}"`
   }[data.action] || null;
 }
