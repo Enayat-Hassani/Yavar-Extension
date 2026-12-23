@@ -2,14 +2,34 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 export class NotesPart {
-  // Append a captured answer to the Notes doc (works even if notes is closed).
+  // Reading and appending take turns, so an answer added while the notes are
+  // still loading isn't overwritten by them
+  notesTurn(work) {
+    this._notesTurn = (this._notesTurn || Promise.resolve()).then(work, work);
+    return this._notesTurn;
+  }
+
+  // Append a captured answer to the Notes doc. With the notes closed the
+  // editor may be empty or behind what's stored, so they're read first.
+  // Resolves to whether it was saved.
   appendToNotes(entry) {
+    return this.notesTurn(async () => {
+      if (!this.notesOpen || !this._notesReady) await this.readNotes();
+      if (!this._notesReady) {
+        this.showNotification("⚠️ Your notes couldn't be read, so nothing was added");
+        return false;
+      }
+      return this.appendNote(entry);
+    });
+  }
+
+  appendNote(entry) {
     const stamp = new Date(entry.ts).toLocaleString();
     const promptBlock = entry.prompt ? `**Prompt:** ${entry.prompt}\n\n` : '';
     const block = `\n\n---\n### ${entry.platform} · ${stamp}\n${promptBlock}${entry.answer || ''}\n`;
     const current = this.cmEditor.getValue();
     this.cmEditor.setValue(current ? current + block : block.trimStart());
-    this.saveNotes();
+    return this.saveNotes();
   }
 
   initCodeMirror() {
@@ -42,17 +62,31 @@ export class NotesPart {
     }
   }
 
-  async loadNotes() {
+  loadNotes() {
+    this._notesReady = false;   // until they're read, the editor must not be saved over them
+    return this.notesTurn(() => this.readNotes());
+  }
+
+  async readNotes() {
+    this._notesReady = false;
     try {
       const { yavarNotes } = await chrome.storage.local.get('yavarNotes');
       this.cmEditor.setValue(yavarNotes || '');
+      this._notesReady = true;
     } catch (e) {
       console.error('[Yavar] Failed to load notes:', e);
     }
   }
 
-  saveNotes() {
-    chrome.storage.local.set({ yavarNotes: this.cmEditor.getValue() });
+  async saveNotes() {
+    if (!this._notesReady) return false;
+    try {
+      await chrome.storage.local.set({ yavarNotes: this.cmEditor.getValue() });
+      return true;
+    } catch (e) {
+      this.showNotification(`⚠️ Your notes weren't saved: ${e.message}`);
+      return false;
+    }
   }
 
   // One stray click shouldn't wipe notes

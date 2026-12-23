@@ -33,7 +33,7 @@ import { cmModeFor, defineGenericMode, closeBracketKeys } from './utils/codeEdit
 import { editedLines, shiftRange, shiftWalk, textSha } from './utils/walkthrough.js';
 import { diffRows } from './utils/changes.js';
 import { idbGet } from './utils/idb.js';
-import { openPanel } from './utils/panel.js';
+import { openPanel, handToPanel } from './utils/panel.js';
 
 // This window, known up front: the panel must open within the click, before any await
 let windowId;
@@ -429,7 +429,7 @@ $('rd-md').addEventListener('click', async (e) => {
 // been closed, and it reopens the walk this view belongs to.
 const step = (dir) => {
   openPanel({ windowId });
-  chrome.storage.session.set({ readerNav: { dir, walk: current?.walk || null, repo: current?.repo || null, ts: Date.now() } });
+  handToPanel(windowId, { readerNav: { dir, walk: current?.walk || null, repo: current?.repo || null, ts: Date.now() } });
 };
 $('rd-explain').addEventListener('click', () => step(0));
 $('rd-prev').addEventListener('click', () => step(-1));

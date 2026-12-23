@@ -26,6 +26,15 @@ function iconSvg(id) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;">${inner}</svg>`;
 }
 
+// Is this host the site named in Settings, or under it? "x.com" covers
+// mobile.x.com, not netflix.com. A bare word ("google") matches a whole
+// part of the name.
+function onSite(host, site) {
+  const s = String(site).trim().toLowerCase();
+  if (!s) return false;
+  return s.includes('.') ? host === s || host.endsWith('.' + s) : host.split('.').includes(s);
+}
+
 class YavarContentHandler {
   constructor() {
     this.floatingMenu = null;
@@ -61,9 +70,7 @@ class YavarContentHandler {
   async loadSettings() {
     try {
       const { settings } = await chrome.storage.sync.get('settings');
-      this.enabled = !(settings?.disabledSites?.some(site =>
-        window.location.href.includes(site)
-      ));
+      this.enabled = !(settings?.disabledSites?.some(site => onSite(location.hostname, site)));
       this.enableFloatingMenu = settings?.enableFloatingMenu ?? true;
     } catch (error) {
       console.error('[Yavar] Failed to load settings:', error);

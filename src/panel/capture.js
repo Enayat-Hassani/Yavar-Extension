@@ -125,7 +125,7 @@ export class CapturePart {
       topic: (this._readingContext && Date.now() - this._readingContext.ts < 3600000) ? this._readingContext.label : ''
     };
 
-    await this.addHistoryEntry(entry);
+    if (!(await this.addHistoryEntry(entry))) return;
     this._lastCapturedEntry = entry;
 
 

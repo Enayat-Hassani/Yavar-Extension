@@ -11,7 +11,8 @@ import {
   extractImports,
   resolveImports,
   suggestStartFiles,
-  readingPrompt
+  readingPrompt,
+  NEED_RULE
 } from '../utils/github.js';
 
 export class ComposerPart {
@@ -223,12 +224,16 @@ export class ComposerPart {
         prompt = `${intro}\n\n${text}`;
       }
     }
+    // On a project's files, the answer may ask for others (see askInThread)
+    const project = this.answerWith === 'api' ? null : items.find(it => it.project && this.treeFor(it.project))?.project || null;
+    if (project) prompt += `\n\n${NEED_RULE}`;
     this.threadInput.value = '';
     this.threadInput.style.height = '';
     this.composerItems = [];
     this.renderComposer();
     this.askInThread({
-      title: items[0]?.repo || 'Yavar', sub: '', label, prompt, items,
+      title: items[0]?.repo || 'Yavar', sub: '', label, prompt, items, project,
+      paths: items.filter(it => project && it.project && this.treeFor(it.project)).flatMap(it => it.paths || []),
       // A capture carries both a picture and text
       attachments: items.flatMap(it => [
         ...(it.image ? [{ image: it.image }] : []),

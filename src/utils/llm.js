@@ -60,6 +60,7 @@ export function parseSSE(buffer) {
   const lines = buffer.split('\n');
   const rest = lines.pop();
   const deltas = [];
+  let thinking = false;   // a reasoning model at work, before its answer
   let done = false;
   let usage = null;
   for (const raw of lines) {
@@ -70,11 +71,12 @@ export function parseSSE(buffer) {
     let obj;
     try { obj = JSON.parse(data); } catch (e) { continue; }
     if (obj.error) throw new ApiError(obj.error.code || 0, obj.error.message || 'the model reported an error');
-    const d = obj.choices?.[0]?.delta?.content;
-    if (d) deltas.push(d);
+    const delta = obj.choices?.[0]?.delta;
+    if (delta?.content) deltas.push(delta.content);
+    if (delta?.reasoning || delta?.reasoning_content || delta?.reasoning_details?.length) thinking = true;
     if (obj.usage) usage = obj.usage;   // OpenRouter sends it with the last chunk
   }
-  return { deltas, done, rest, usage };
+  return { deltas, thinking, done, rest, usage };
 }
 
 export class ApiError extends Error {
@@ -84,9 +86,10 @@ export class ApiError extends Error {
   }
 }
 
-// Stream one model's answer; onDelta gets the whole text so far. Resolves
+// Stream one model's answer; onDelta gets the whole text so far, onStart
+// fires once the model is at work (its reasoning counts). Resolves
 // to { text, usage } (usage: tokens, and on OpenRouter the cost in USD).
-export async function streamChat({ base, key, model, messages, signal, onDelta, fetchImpl = fetch }) {
+export async function streamChat({ base, key, model, messages, signal, onDelta, onStart, fetchImpl = fetch }) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
   if (base === OPENROUTER_BASE) headers['X-Title'] = 'Yavar';
@@ -113,6 +116,7 @@ export async function streamChat({ base, key, model, messages, signal, onDelta, 
     const parsed = parseSSE(buf + decoder.decode(value, { stream: true }));
     buf = parsed.rest;
     if (parsed.usage) usage = parsed.usage;
+    if (parsed.thinking || parsed.deltas.length) onStart?.();
     if (parsed.deltas.length) {
       text += parsed.deltas.join('');
       onDelta?.(text);
@@ -146,7 +150,7 @@ export async function askRoute(route, messages, { signal, onDelta, onAttempt, sk
     try {
       const { text, usage } = await streamChat({
         ...step, messages, signal: ctrl.signal, fetchImpl,
-        onDelta: (t) => { started = true; onDelta?.(t); }
+        onStart: () => { started = true; }, onDelta
       });
       if (!text.trim()) throw new Error('empty answer');
       return { text, step, usage };

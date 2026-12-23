@@ -4,7 +4,7 @@
 import { ContextMenuHandler } from './utils/contextMenu.js';
 import { CommandHandler } from './utils/commands.js';
 import { syncFrameRules } from './utils/frameRules.js';
-import { openPanel, trackPanels, setupActionClick } from './utils/panel.js';
+import { openPanel, handToPanel, trackPanels, setupActionClick } from './utils/panel.js';
 
 trackPanels();
 setupActionClick();
@@ -64,7 +64,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // so no follow-up messages are needed.
   if (message.action === 'trigger_auto_submit') {
     const tabId = sender.tab?.id;
-    chrome.storage.session.set({ pendingAutoSubmit: message.prompt, pendingPromptLabel: message.label || '', lastSubmitTime: Date.now() });
+    handToPanel(sender.tab?.windowId, { pendingAutoSubmit: message.prompt, pendingPromptLabel: message.label || '', lastSubmitTime: Date.now() });
     // Open synchronously: an await before this would lose the user gesture
     if (tabId) openPanel({ tabId, windowId: sender.tab?.windowId });
     sendResponse({ success: true });
@@ -74,7 +74,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Text selected on a page, sent as-is: it joins the message as a chip
   if (message.action === 'send_selection') {
     const tab = sender.tab;
-    chrome.storage.session.set({ pendingSelection: { text: message.text, title: tab?.title || '', url: tab?.url || '' } });
+    handToPanel(tab?.windowId, { pendingSelection: { text: message.text, title: tab?.title || '', url: tab?.url || '' } });
     // Open synchronously: an await before this would lose the user gesture
     if (tab?.id) openPanel({ tabId: tab.id, windowId: tab.windowId });
     sendResponse({ success: true });
@@ -120,7 +120,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         console.log('[Yavar BG] Captured, length:', dataUrl?.length);
 
         // Store in session storage for sidepanel to pick up (more reliable than sendMessage)
-        await chrome.storage.session.set({
+        await handToPanel(tab?.windowId, {
           pendingScreenshot: dataUrl,
           pendingScreenshotRect: message.rect,
           pendingCapture: message.capture || null

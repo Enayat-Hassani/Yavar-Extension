@@ -112,6 +112,9 @@ export class ReviewPart {
         st = await repo.state();
         if (!st.sha) throw new Error('the repository has no commits yet');
         commits = await repo.log(st.sha, 20);
+        // Your work starts where your branch left the remote one: commits only
+        // the remote has aren't yours, and would read as deletions
+        if (st.upstream) st.upstream.base = await repo.mergeBase(st.sha, st.upstream.sha) || st.upstream.sha;
       } else {
         commits = await this.fetchRecentCommits();
       }
@@ -122,7 +125,7 @@ export class ReviewPart {
     }
     this._review = st;
     this._commits = commits;
-    const bases = local ? ['head', ...(st.upstream && st.upstream.sha !== st.sha ? ['upstream'] : [])] : [];
+    const bases = local ? ['head', ...(st.upstream && st.upstream.base !== st.sha ? ['upstream'] : [])] : [];
     const commitKey = (sha) => `walk:${local ? `local/${name}` : `${t.owner}/${t.repo}`}:@${sha}`;
     let saved = {};
     try { saved = await chrome.storage.local.get([...bases.map(b => this.reviewKey(b)), ...commits.map(c => commitKey(c.sha))]); } catch (e) { /* none */ }
@@ -204,7 +207,7 @@ export class ReviewPart {
     const up = base === 'upstream' && st.upstream;
     this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Comparing the files with ${up ? st.upstream.name : 'your last commit'}…</div>`;
     const change = { local: true, owner: '', repo: name, ref: '', kind: 'local', title: '', base: up ? 'unpushed' : 'uncommitted',
-      sha: up ? st.upstream.sha : st.sha,
+      sha: up ? st.upstream.base : st.sha,
       label: up ? `Not pushed · since ${st.upstream.name}` : 'Not committed yet',
       what: up ? `the changes on ${st.branch} not pushed to ${st.upstream.name} yet, commits and uncommitted work together`
         : `the changes not committed yet${st.branch ? ` on ${st.branch}` : ''}` };

@@ -17,14 +17,26 @@ export class HistoryPart {
     return this._history;
   }
 
+  // Stored first: the list never shows an answer that wasn't kept
   async setHistory(list) {
-    this._history = list;
     await chrome.storage.local.set({ yavarHistory: list });
+    this._history = list;
   }
 
+  // Resolves to whether it was saved: long answers can fill the 10 MB Chrome
+  // gives an extension before there are 200. Nothing is deleted to make room.
   async addHistoryEntry(entry) {
-    // keep the 200 most recent
-    await this.setHistory([entry, ...(await this.getHistory())].slice(0, 200));
+    try {
+      // keep the 200 most recent
+      await this.setHistory([entry, ...(await this.getHistory())].slice(0, 200));
+      return true;
+    } catch (e) {
+      console.error('[Yavar] Failed to save the answer:', e);
+      this.showNotification(/quota/i.test(e.message)
+        ? "⚠️ Not saved: Yavar's storage is full. Export the Library, then delete some answers"
+        : `⚠️ The answer wasn't saved: ${e.message}`);
+      return false;
+    }
   }
 
   async deleteHistoryEntry(id) {
@@ -152,8 +164,7 @@ export class HistoryPart {
   async insertHistoryToNotes(id) {
     const entry = (await this.getHistory()).find(x => x.id === id);
     if (!entry) return;
-    this.appendToNotes(entry);
-    this.showNotification('📝 Added to notes');
+    if (await this.appendToNotes(entry)) this.showNotification('📝 Added to notes');
   }
 
   // Everything in the Library as one Markdown file: the saved answers, then the notes

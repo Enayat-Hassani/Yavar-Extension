@@ -78,11 +78,12 @@ export class AnswersPart {
       }
       if (ans === 'save') {
         if (btn.disabled) return;
-        await this.addHistoryEntry({
+        const kept = await this.addHistoryEntry({
           id: 'h_' + Date.now(), ts: Date.now(), platform: card.querySelector('.answer-title').textContent || 'AI', url: '',
           prompt: saveAs.prompt || title || '', answer: finalText,
           topic: (this._readingContext && Date.now() - this._readingContext.ts < 3600000) ? this._readingContext.label : ''
         });
+        if (!kept) return;
         btn.classList.add('is-done');
         btn.disabled = true;
         btn.title = 'Saved';

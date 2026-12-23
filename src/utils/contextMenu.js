@@ -1,6 +1,6 @@
 // Context Menu Handler
 
-import { openPanel } from './panel.js';
+import { openPanel, handToPanel } from './panel.js';
 
 export const ContextMenuHandler = {
   async createMenus() {
@@ -68,7 +68,7 @@ ${selectionText}
       // Open first: sidePanel.open() must run before any await to keep the
       // user gesture from the menu click.
       const opening = openPanel({ windowId: tab.windowId });
-      await chrome.storage.session.set({ pendingText: prompt });
+      await handToPanel(tab.windowId, { pendingText: prompt });
       await opening;
     } catch (error) {
       console.error('[Yavar] Explain code failed:', error);
@@ -81,7 +81,7 @@ ${selectionText}
     try {
       // The panel adds it to the message as a chip that remembers the page
       const opening = openPanel({ windowId: tab.windowId });
-      await chrome.storage.session.set({ pendingSelection: { text, title: tab.title || '', url: tab.url || '' } });
+      await handToPanel(tab.windowId, { pendingSelection: { text, title: tab.title || '', url: tab.url || '' } });
       await opening;
     } catch (error) {
       console.error('[Yavar] Failed to send selection:', error);
@@ -93,7 +93,7 @@ ${selectionText}
   async copyPageToYavar(tab) {
     try {
       const opening = openPanel({ windowId: tab.windowId });
-      await chrome.storage.session.set({ pendingAction: 'add_page' });
+      await handToPanel(tab.windowId, { pendingAction: 'add_page' });
       await opening;
     } catch (error) {
       console.error('[Yavar] Failed to send page:', error);
@@ -105,7 +105,7 @@ ${selectionText}
       // Open first (needs the menu click's user gesture), then capture
       const opening = openPanel({ windowId: tab.windowId });
       const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-      await chrome.storage.session.set({ pendingScreenshot: dataUrl });
+      await handToPanel(tab.windowId, { pendingScreenshot: dataUrl });
       await opening;
     } catch (error) {
       console.error('[Yavar] Screenshot capture failed:', error);

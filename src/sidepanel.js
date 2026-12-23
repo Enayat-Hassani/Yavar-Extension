@@ -5,6 +5,7 @@ import { DEFAULT_MODELS, loadModels as loadStoredModels } from './utils/models.j
 import { PROMPTS_KEY, loadEdits } from './utils/intents.js';
 import { icon } from './utils/icons.js';
 import { idbGet } from './utils/idb.js';
+import { hasSidePanel } from './utils/panel.js';
 import { loadApiConfig, buildRoute } from './utils/llm.js';
 import { parseGitHubUrl } from './utils/github.js';
 import { ChatPart } from './panel/chat.js';
@@ -24,7 +25,7 @@ import { LabsPart } from './panel/labs.js';
 
 // Session-storage keys other parts of the extension use to hand work to the panel
 const PENDING_KEYS = ['pendingAutoSubmit', 'pendingPromptLabel', 'lastSubmitTime', 'pendingText', 'pendingAction',
-  'pendingScreenshot', 'pendingScreenshotRect', 'pendingCapture', 'pendingSelection', 'readerNav'];
+  'pendingScreenshot', 'pendingScreenshotRect', 'pendingCapture', 'pendingSelection', 'readerNav', 'pendingWindow'];
 
 class YavarSidePanel {
   constructor() {
@@ -798,8 +799,10 @@ class YavarSidePanel {
     q.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
-  // Ask the chat and stream the answer into the Yavar view
-  async askInThread({ title, sub = '', label, prompt, attachments = [], items = [], project = null }) {
+  // Ask the chat and stream the answer into the Yavar view. `project`: the
+  // question is on its files (`paths`, sent whole with it), so the answer may
+  // ask for more of them
+  async askInThread({ title, sub = '', label, prompt, attachments = [], items = [], project = null, paths = [] }) {
     if (!this.appView) return null;
     if (this.threadBusy()) { this.showNotification('Wait for the current answer, or press ■ to stop it'); return null; }
     this.openThread({ title, sub });
@@ -808,8 +811,11 @@ class YavarSidePanel {
     try {
       const name = this.answerWith === 'api' ? 'API' : this.getCurrentModel()?.name || 'Answer';
       const text = await this.showAnswerIn(this.threadBody, name, prompt, { attachments, collapsible: false, saveAs: { prompt: label } });
-      // A file pack's answer may ask for more of the project's files
-      return project ? await this.answerWithFiles(this.threadBody, name, text, project) : text;
+      // The files go to the chat that asked; an API answer has no such chat
+      const chat = this._chatSession;
+      if (!text || !project || !chat || this.answerWith === 'api') return text;
+      paths.forEach(p => chat.files.add(p));
+      return await this.answerWithFiles(this.threadBody, name, text, project, chat);
     } finally {
       this.setBusy(false);
       document.getElementById('thread-private')?.classList.toggle('hidden', !this._chatIsTemp || this.answerWith === 'api');
@@ -863,8 +869,8 @@ class YavarSidePanel {
   // Buttons inside the chat page (bridge → panel)
   async handleInChatAction(data) {
     if (data.action === 'YAVAR_TO_NOTES') {
-      this.appendToNotes({ ts: Date.now(), platform: this.getCurrentModel()?.name || data.platform || 'AI', prompt: data.prompt || '', answer: data.text || '' });
-      this.showNotification('📝 Added to notes');
+      const added = await this.appendToNotes({ ts: Date.now(), platform: this.getCurrentModel()?.name || data.platform || 'AI', prompt: data.prompt || '', answer: data.text || '' });
+      if (added) this.showNotification('📝 Added to notes');
     } else if (data.action === 'YAVAR_COPY') {
       try { await navigator.clipboard.writeText(data.text || ''); } catch (e) { /* ignore */ }
     }
@@ -920,7 +926,8 @@ class YavarSidePanel {
   // Items handed over through chrome.storage.session (floating-menu prompt,
   // context-menu text, queued actions, screenshots). One serialized drain
   // reads and removes them, so however many signals arrive (panel open,
-  // storage changes), each item is handled exactly once.
+  // storage changes), each item is handled exactly once. With a panel open in
+  // several windows, the one in the window the item came from takes it.
   drainPending() {
     this._drain = (this._drain || Promise.resolve())
       .then(() => this.drainPendingOnce())
@@ -928,11 +935,23 @@ class YavarSidePanel {
     return this._drain;
   }
 
+  // Without a side panel API there is one Yavar, in a window (or sidebar) of
+  // its own, which takes everything
+  async isForThisWindow(windowId) {
+    if (windowId == null || !hasSidePanel()) return true;
+    try { return (await chrome.windows.getCurrent()).id === windowId; } catch (e) { return true; }
+  }
+
   async drainPendingOnce() {
-    const r = await chrome.storage.session.get(PENDING_KEYS);
-    const present = PENDING_KEYS.filter(k => r[k] !== undefined);
-    if (!present.length) return;
-    await chrome.storage.session.remove(present);
+    // Read and removed under a lock all Yavar pages share, so no two panels take the same item
+    const r = await navigator.locks.request('yavar-pending', async () => {
+      const found = await chrome.storage.session.get(PENDING_KEYS);
+      const present = PENDING_KEYS.filter(k => found[k] !== undefined);
+      if (!present.length || !(await this.isForThisWindow(found.pendingWindow))) return null;
+      await chrome.storage.session.remove(present);
+      return found;
+    });
+    if (!r) return;
 
     if (r.pendingAction) this.runPendingAction(r.pendingAction);
     // The reader's ‹ › or its sign by the highlight (it opened this panel if it was closed)

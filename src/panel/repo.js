@@ -623,6 +623,7 @@ export class RepoPart {
       const brief = question && t ? await this.projectBriefFor(packProject) : '';
       if (brief) question = `${brief}\n\n${question}`;
       if (question) question += `\n\n${NEED_RULE}`;
+      const whole = lines ? [] : files.map(f => f.path);   // a few lines of a file: the rest can still be asked for
       const totalChars = files.reduce((n, f) => n + f.content.length, 0);
 
       const modeLabel = READ_MODES.find(m => m.id === mode)?.label || 'Explain';
@@ -637,14 +638,14 @@ export class RepoPart {
             : files.length <= 3 ? files.map(f => f.path.split('/').pop()).join(', ') : `${files.length} files`,
           title: files.map(f => f.path).join('\n'), filename: fname, content: this.packFor(files),
           what: single ? what : `${files.length} files from ${repoName} (${files.map(f => f.path).join(', ')}) with a map of the repository`,
-          repo: repoName
+          repo: repoName, project: packProject, paths: whole
         });
         this.threadInput?.focus();
       } else if (single && single.content.length <= 4000) {
         // Small single file: inline, so the code is visible in the chat
         const block = `\`${single.path}\`${single.lines ? ` (lines ${single.lines.start}-${single.lines.end})` : ''} from ${repoName}. ` +
           `${LINE_NUMBER_NOTE}\n\n${fencedFile(single)}`;
-        this.askInThread({ title: modeLabel, sub: repoName, label, prompt: `${block}\n\n${question}`, project: packProject });
+        this.askInThread({ title: modeLabel, sub: repoName, label, prompt: `${block}\n\n${question}`, project: packProject, paths: whole });
       } else {
         // Several (or big) files: ONE attachment with a repo map, then the question
         const fname = single
@@ -653,7 +654,7 @@ export class RepoPart {
         question = `The attached "${fname}" contains ${single ? what : `${files.length} files from ${repoName}`}` +
           `${single ? '' : ` (${files.map(f => f.path).join(', ')})`}, starting with a map of the repository.\n\n${question}`;
         this.askInThread({ title: modeLabel, sub: repoName, label, prompt: question,
-          attachments: [{ filename: fname, content: this.packFor(files) }], project: packProject });
+          attachments: [{ filename: fname, content: this.packFor(files) }], project: packProject, paths: whole });
       }
 
       await this.markRead(files.map(f => f.path));
