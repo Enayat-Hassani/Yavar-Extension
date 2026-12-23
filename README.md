@@ -50,7 +50,7 @@ When a walkthrough, reading map or plan comes back in a form Yavar can't read, i
 
 **Sheets**: reading and the Library each fill the panel. ✕ or Esc goes back to the Yavar view.
 
-**Library** — one place for what you keep, with two tabs. *Saved answers*: capture the AI's last answer and keep it, searchable; answers saved while reading a repo are tagged with it (click the tag to see everything about that repo), and the **+** in its header saves the chat's latest answer. *Notes*: a scratchpad for your own words, which the notes shortcut opens and **→ Notes** on any answer adds to. The export button writes the whole Library, answers and notes, to one Markdown file.
+**Library** — one place for what you keep, with two tabs. *Saved answers*: capture the AI's last answer and keep it, searchable; answers saved while reading a repo are tagged with it (click the tag to see everything about that repo), and the **+** in its header saves the chat's latest answer. *Notes*: a scratchpad for your own words, which the notes shortcut opens and **→ Notes** on any answer adds to. The export button writes the whole Library, answers and notes, to one Markdown file. **Backup** (*Settings → Data & access*): one file with your answers, notes, reading progress and settings, never keys or tokens. Restoring adds to what is there.
 
 **Light & dark** — the sidebar and Settings follow your OS theme, matching the chat sites.
 

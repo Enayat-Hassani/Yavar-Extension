@@ -3,6 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { launch, wait } from './harness.mjs';
 
 test('saved answers and notes are one Library with two tabs, exported together', async () => {
@@ -71,5 +72,40 @@ test('the extras live on the Labs page, off until turned on', async () => {
     const general = await page.evaluate(() => [...document.querySelectorAll('#page-general h2')].map(h => h.textContent));
     assert.ok(!general.includes('Morfia') && !general.includes('IELTS coach'), general.join(', '));
     assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('a backup brings answers, notes and settings back, beside what is here', async () => {
+  const b = await launch();
+  try {
+    const page = await b.open('options.html#data', { width: 800, height: 700 });
+    await page.evaluate(() => chrome.storage.local.set({ yavarHistory: [{ id: 'a', ts: 1, answer: 'kept' }], yavarNotes: 'my notes', githubToken: 'secret-token' }));
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Back up everything' }).click()]);
+    const text = readFileSync(await file.path(), 'utf8');
+    assert.match(file.suggestedFilename(), /^yavar-backup-/);
+    assert.ok(!text.includes('secret-token'));
+
+    const panel = await b.open('sidepanel.html');
+    await panel.evaluate(async () => {
+      const p = window.__panel;
+      await p.setHistory([{ id: 'n', ts: 2, answer: 'newer' }]);
+      p.openLibrary('notes');
+      await new Promise(r => setTimeout(r, 300));
+      p.cmEditor.setValue('written since');
+      await p.saveNotes();
+    });
+    const restore = () => page.setInputFiles('#import-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+    // The page is behind the panel's tab, where Chrome slows timers: wait for the words
+    const says = (words) => page.waitForFunction((w) => document.getElementById('toast').textContent.includes(w), words, { polling: 100, timeout: 8000 });
+    await restore();
+    await says('Restored 1 answer and your notes');
+    await wait(panel, 100);
+    const r = await panel.evaluate(async () => ({ ids: (await window.__panel.getHistory()).map(e => e.id), notes: window.__panel.cmEditor.getValue() }));
+    assert.deepEqual(r, { ids: ['n', 'a'], notes: 'written since\n\n---\n\nmy notes' });
+    await restore();
+    await says('already here');
+    await page.setInputFiles('#import-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from('not json') });
+    await says("isn't a Yavar backup");
+    b.errors.length = 0;   // the bad file is logged, as it should be
   } finally { await b.close(); }
 });

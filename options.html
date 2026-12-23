@@ -186,9 +186,18 @@
       <!-- Data Management -->
       <section class="settings-section">
         <h2>Your data</h2>
+        <p class="help-text">Your saved answers, notes and reading progress live in this browser only, and go when Yavar is removed. A backup is one file with all of it, and your settings. API keys and tokens are never in it.</p>
         <div class="data-actions">
-          <button id="export-settings-btn" class="btn-secondary" title="Settings, prompt templates and models">Export settings</button>
-          <button id="import-settings-btn" class="btn-secondary">Import settings</button>
+          <button id="backup-btn" class="btn-primary">Back up everything</button>
+          <button id="import-settings-btn" class="btn-secondary">Restore from a file</button>
+        </div>
+        <p id="backup-status" class="help-text" role="status">Restoring adds answers, notes and readings to what's here. Settings, prompts and models in the file replace yours.</p>
+      </section>
+
+      <section class="settings-section">
+        <h2>Settings only</h2>
+        <div class="data-actions">
+          <button id="export-settings-btn" class="btn-secondary" title="Settings, prompt templates and models, without your answers and notes">Export settings</button>
           <button id="reset-settings-btn" class="btn-danger">Reset settings</button>
         </div>
       </section>

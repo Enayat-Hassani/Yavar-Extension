@@ -1,5 +1,6 @@
 // Options Page - the one place for Yavar's settings
 
+import { collect, merge, summary } from './utils/backup.js';
 import { loadTemplates, saveTemplates, DEFAULT_TEMPLATES } from './utils/templates.js';
 import { loadModels } from './utils/models.js';
 import { COACH_KEY, coachSteps, lacksAttempt, loadCoach } from './utils/coach.js';
@@ -139,6 +140,7 @@ class OptionsPage {
     });
 
     this.exportSettingsBtn.addEventListener('click', () => this.exportSettings());
+    document.getElementById('backup-btn').addEventListener('click', () => this.exportSettings({ everything: true }));
     this.importSettingsBtn.addEventListener('click', () => this.importFileInput.click());
     this.importFileInput.addEventListener('change', (e) => this.handleImport(e));
     this.resetSettingsBtn.addEventListener('click', () => this.resetSettings());
@@ -495,7 +497,8 @@ class OptionsPage {
   // Data Management
   // Exports everything a user would miss on a new machine: settings, prompt
   // templates and custom models. (The GitHub token is left out on purpose.)
-  async exportSettings() {
+  // `everything`: a backup, with the answers, notes and reading progress too
+  async exportSettings({ everything = false } = {}) {
     const { aiModels } = await chrome.storage.sync.get('aiModels');
     const data = {
       yavarExport: 1,
@@ -503,15 +506,16 @@ class OptionsPage {
       promptTemplates: this.templates,
       coach: this.coach,
       review: this.review,
-      aiModels: Array.isArray(aiModels) ? aiModels : undefined
+      aiModels: Array.isArray(aiModels) ? aiModels : undefined,
+      data: everything ? collect(await chrome.storage.local.get(null)) : undefined
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `yavar-settings-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `yavar-${everything ? 'backup' : 'settings'}-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    this.showToast('Settings exported');
+    this.showToast(everything ? 'Backup saved to your downloads' : 'Settings exported');
   }
 
   async handleImport(event) {
@@ -522,6 +526,16 @@ class OptionsPage {
       const parsed = JSON.parse(await file.text());
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('Invalid settings file');
+      }
+
+      // Your own things first: if they don't fit, nothing at all is changed
+      let restored = '';
+      if (parsed.yavarExport && parsed.data) {
+        const joined = merge(await chrome.storage.local.get(null), parsed.data);
+        restored = summary(joined);
+        // An open Yavar takes the notes as another window's writing
+        if (joined.patch.yavarNotes) joined.patch.yavarNotesBy = { id: 'restore', n: Date.now() };
+        if (Object.keys(joined.patch).length) await chrome.storage.local.set(joined.patch);
       }
 
       // New format wraps sections; old exports were the bare settings object.
@@ -585,10 +599,10 @@ class OptionsPage {
 
       this.populateForm();
       await this.loadModelsList();
-      this.showToast('Settings imported');
+      this.showToast(!parsed.data ? 'Settings imported' : restored ? `Restored ${restored}` : 'Everything in this backup was already here');
     } catch (error) {
       console.error('[Yavar] Failed to import settings:', error);
-      this.showToast('Import failed - check the file format', true);
+      this.showToast(/quota/i.test(error.message) ? "Not enough room in Yavar's storage: delete some saved answers, then try again" : "Couldn't read this file: it isn't a Yavar backup or settings file", true);
     }
 
     event.target.value = '';

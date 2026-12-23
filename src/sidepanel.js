@@ -711,7 +711,7 @@ class YavarSidePanel {
     this.appView?.classList.toggle('hidden', view !== 'app');
     document.getElementById('chat-bar')?.classList.toggle('hidden', view !== 'chat');
     if (view !== 'app') this.closePicker();
-    if (view === 'app') setTimeout(() => this.threadInput?.focus({ preventScroll: true }), 0);
+    if (view === 'app') setTimeout(() => { if (this.picker?.classList.contains('hidden') !== false) this.threadInput?.focus({ preventScroll: true }); }, 0);
   }
 
   hasMessages() {
