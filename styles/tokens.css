@@ -48,6 +48,14 @@
   --brand-claude: #b3532f;
   --brand-gemini: linear-gradient(135deg, #2b6de0, #8455bd);
   --brand-api: #1d1d1f;          /* the logo's tile: models Yavar calls itself */
+  /* Type: seven sizes. Panel text is base; reading text and names are md. */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 22px;
   /* Space: a 4px grid */
   --sp-1: 4px;
   --sp-2: 8px;

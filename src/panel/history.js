@@ -2,6 +2,7 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 import { renderMarkdown } from '../utils/markdown.js';
+import { message } from '../utils/states.js';
 
 // Answers drawn at once; the rest wait behind a button
 const PAGE = 60;
@@ -109,11 +110,9 @@ export class HistoryPart {
       : history;
 
     if (!filtered.length) {
-      this.historyList.innerHTML = `<div class="history-empty">${
-        history.length
-          ? 'No matches.'
-          : 'No saved answers yet.<br>Press the bookmark under an answer to keep it here.'
-      }</div>`;
+      this.historyList.innerHTML = history.length
+        ? message(`No saved answers match “${this.historySearch.value.trim()}”`, { actions: [{ label: 'Clear the search', attr: 'data-act="clear-search"' }] })
+        : message('No saved answers yet. Press the bookmark under an answer to keep it here.');
       return;
     }
 
@@ -154,6 +153,12 @@ export class HistoryPart {
   }
 
   handleHistoryListClick(e) {
+    if (e.target.closest('[data-act="clear-search"]')) {
+      this.historySearch.value = '';
+      this.renderHistory();
+      this.historySearch.focus();
+      return;
+    }
     const topicEl = e.target.closest('.history-topic');
     if (topicEl) {
       this.historySearch.value = topicEl.dataset.topic;

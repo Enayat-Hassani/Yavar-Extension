@@ -4,6 +4,7 @@
 
 import { suggestActions, actionPrompt } from '../utils/actions.js';
 import { icon } from '../utils/icons.js';
+import { waiting, message } from '../utils/states.js';
 import {
   isReadablePath,
   estimateTokens,
@@ -303,6 +304,8 @@ export class ComposerPart {
       e.stopPropagation();
       const dir = e.target.closest('[data-pk-dir]');
       const file = e.target.closest('[data-pk-file]');
+      if (e.target.closest('[data-pk-retry]')) { this.openPicker(this._pk.source); return; }
+      if (e.target.closest('[data-pk-clear]')) { this.pickerSearch.value = ''; this._pk.q = ''; this.renderPicker(); this.pickerSearch.focus(); return; }
       const local = e.target.closest('[data-pk-local]');
       if (local) { this.openPicker('local', { choose: local.dataset.pkLocal === 'choose' }); return; }
       if (dir) {
@@ -334,21 +337,23 @@ export class ComposerPart {
     document.getElementById('picker-sub').textContent = '';
     document.getElementById('picker-change').hidden = true;
     document.getElementById('picker-crumbs').innerHTML = '';
-    this.pickerList.innerHTML = '<div class="pk-empty"><span class="files-spinner"></span>Loading files…</div>';
+    this._pk.source = source;
+    this.pickerList.innerHTML = waiting('Loading files…', { rows: 6 });
     this.updatePickerFoot();
     pk.classList.remove('hidden');
+    this.pickerSearch.focus();
     try {
       const ok = source === 'local'
         ? await this.openLocalFolder({ reuse: !choose })
         : await this.ensureRepoTree();
       if (!ok) {
         if (source === 'local') { this.closePicker(); return; }
-        this.pickerList.innerHTML = '<div class="pk-empty">Open a GitHub repository in your tab to add its files.' +
-          '<button type="button" class="pk-link" data-pk-local="1">Choose a folder on this computer instead</button></div>';
+        this.pickerList.innerHTML = message('Open a GitHub repository in your tab to add its files.',
+          { actions: [{ label: 'Choose a folder on this computer', attr: 'data-pk-local="1"' }] });
         return;
       }
     } catch (e) {
-      this.pickerList.innerHTML = `<div class="pk-empty">Couldn't load the files: ${this.escapeHtml(e.message)}</div>`;
+      this.pickerList.innerHTML = message(`Couldn't load the files: ${e.message}`, { failed: true, actions: [{ label: 'Try again', attr: 'data-pk-retry' }] });
       return;
     }
     this._pk.ready = true;
@@ -382,7 +387,7 @@ export class ComposerPart {
         .slice(0, 150);
       html = hits.length
         ? hits.map(([p]) => fileRow(p, p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')).join('')
-        : `<div class="pk-empty">No files match “${this.escapeHtml(this.pickerSearch.value)}”</div>`;
+        : message(`No files match “${this.pickerSearch.value}”`, { actions: [{ label: 'Clear the search', attr: 'data-pk-clear' }] });
     } else {
       // Breadcrumbs: repo / folder / sub-folder
       const parts = dir ? dir.split('/') : [];
@@ -411,7 +416,7 @@ export class ComposerPart {
         `<span class="pk-folder" aria-hidden="true"></span><span class="pk-main"><span class="pk-name">${this.escapeHtml(d.name)}</span></span>` +
         `<span class="pk-meta">${count(d)}</span><span class="pk-chev" aria-hidden="true">›</span></button>`).join('') +
         files.map(f => fileRow(f.path)).join('');
-      if (!dirs.length && !files.length) html += '<div class="pk-empty">Nothing readable here</div>';
+      if (!dirs.length && !files.length) html += message('Nothing readable here');
     }
     this.pickerList.innerHTML = html;
     this.updatePickerFoot();

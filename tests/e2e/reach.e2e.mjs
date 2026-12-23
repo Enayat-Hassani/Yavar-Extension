@@ -141,7 +141,7 @@ for (const theme of ['light', 'dark']) {
       assert.deepEqual(bad, {});
       const options = await b.open('options.html', { width: 900, height: 2800 });
       await options.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-      for (const hash of ['general', 'prompts', 'labs']) {
+      for (const hash of ['general', 'models', 'prompts', 'data', 'labs']) {
         await options.evaluate((h) => { location.hash = h; }, hash);
         await wait(options, 300);
         assert.deepEqual(await options.evaluate(measure), [], `Settings, ${hash}`);

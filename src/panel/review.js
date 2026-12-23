@@ -8,6 +8,7 @@ import { textSha } from '../utils/walkthrough.js';
 import { idbGet, idbSet } from '../utils/idb.js';
 import { isSecretPath, timeAgo } from '../utils/github.js';
 import { fileGroups } from '../utils/changes.js';
+import { waiting, message } from '../utils/states.js';
 
 export class ReviewPart {
   // Chrome can't run git, so .git is read directly (utils/git.js): the files
@@ -103,7 +104,7 @@ export class ReviewPart {
     document.getElementById('walk-sub').textContent = this.repoDisplayName();
     const esc = (s) => this.escapeHtml(s || '');
     this._review = null;
-    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Reading the history…</div>`;
+    this.walkBody.innerHTML = waiting('Reading the history…', { rows: 6 });
     let st = null;
     let commits;
     try {
@@ -119,8 +120,9 @@ export class ReviewPart {
         commits = await this.fetchRecentCommits();
       }
     } catch (e) {
-      this.walkBody.innerHTML = `<div class="sheet-intro"><p>⚠️ ${esc(e.message)}.</p>` +
-        (local ? `<button type="button" class="files-send jr-primary" data-wk="folders">Choose another folder</button>` : '') + `</div>`;
+      this.walkBody.innerHTML = message(`Couldn't read the history: ${e.message}`, { failed: true, actions: [
+        { label: 'Try again', attr: 'data-wk="review-back"' },
+        ...(local ? [{ label: 'Choose another folder', attr: 'data-wk="folders"' }] : [])] });
       return;
     }
     this._review = st;
@@ -166,7 +168,7 @@ export class ReviewPart {
     const c = this._commits?.find(x => x.sha === sha);
     if (!c) return;
     const t = this.repoTree;
-    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Reading commit ${sha.slice(0, 7)}…</div>`;
+    this.walkBody.innerHTML = waiting(`Reading commit ${sha.slice(0, 7)}…`);
     if (t.source !== 'local') return this.walkChange({ owner: t.owner, repo: t.repo, kind: 'commit', sha, title: c.title });
     await this.openLocalChange({ local: true, owner: '', repo: t.repo, kind: 'commit', sha, parent: c.parents[0] || null, ref: sha,
       title: c.title, base: sha.slice(0, 7), label: `Commit ${sha.slice(0, 7)}`, what: `commit ${sha.slice(0, 7)}`,
@@ -205,7 +207,7 @@ export class ReviewPart {
     const name = this.repoTree?.repo;
     if (!st || !name) return;
     const up = base === 'upstream' && st.upstream;
-    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Comparing the files with ${up ? st.upstream.name : 'your last commit'}…</div>`;
+    this.walkBody.innerHTML = waiting(`Comparing the files with ${up ? st.upstream.name : 'your last commit'}…`);
     const change = { local: true, owner: '', repo: name, ref: '', kind: 'local', title: '', base: up ? 'unpushed' : 'uncommitted',
       sha: up ? st.upstream.base : st.sha,
       label: up ? `Not pushed · since ${st.upstream.name}` : 'Not committed yet',
@@ -221,8 +223,7 @@ export class ReviewPart {
     try {
       const diff = await this.localDiff({ ...change, key });
       if (!diff) {
-        this.walkBody.innerHTML = `<div class="sheet-intro"><p>${this.escapeHtml(emptyNote)}</p>` +
-          `<button type="button" class="files-link-btn jr-link" data-wk="review-back">Back</button></div>`;
+        this.walkBody.innerHTML = message(emptyNote, { actions: [{ label: 'Back to Changes', attr: 'data-wk="review-back"' }] });
         return false;
       }
       change.diffHash = await textSha(diff);
@@ -245,8 +246,7 @@ export class ReviewPart {
       await this.walkChange(change);
       return true;
     } catch (e) {
-      this.walkBody.innerHTML = `<div class="sheet-intro"><p>⚠️ Could not read the changes: ${this.escapeHtml(e.message)}.</p>` +
-        `<button type="button" class="files-link-btn jr-link" data-wk="review-back">Back</button></div>`;
+      this.walkBody.innerHTML = message(`Couldn't read the changes: ${e.message}`, { failed: true, actions: [{ label: 'Back to Changes', attr: 'data-wk="review-back"' }] });
     }
   }
 

@@ -287,6 +287,11 @@ class YavarSidePanel {
     this.btnExportHistory.addEventListener('click', () => this.exportHistory());
     this.historySearch.addEventListener('input', () => this.renderHistory());
     this.historyList.addEventListener('click', (e) => this.handleHistoryListClick(e));
+    // "Add a GitHub token" and the like, in any message
+    document.addEventListener('click', (e) => {
+      const page = e.target.closest('[data-settings]')?.dataset.settings;
+      if (page) this.openSettings(page);
+    });
 
     // Iframe load handling
     this.aiFrame.addEventListener('load', () => this.handleFrameLoad());
@@ -326,13 +331,23 @@ class YavarSidePanel {
   // (free models first, then paid) instead of the chat site
   async useApi() {
     if (!buildRoute(await loadApiConfig()).length) {
-      this.showNotification('Add an OpenRouter key or a local gateway in Settings → Model APIs first');
-      chrome.runtime.openOptionsPage();
+      this.showNotification('Add an OpenRouter key or a local gateway first');
+      this.openSettings('models');
       return;
     }
     const changed = this.answerWith !== 'api';
     await this.setAnswerWith('api');
     if (changed) this.noteSwitch('API');
+  }
+
+  // Settings, at the page a message or a menu is about; its tab is reused
+  async openSettings(page = 'general') {
+    const base = chrome.runtime.getURL('options.html');
+    const open = (await chrome.tabs.query({}).catch(() => [])).find(t => t.url?.startsWith(base));
+    const url = `${base}#${page}`;
+    if (!open) return chrome.tabs.create({ url });
+    await chrome.tabs.update(open.id, { url, active: true });
+    chrome.windows.update(open.windowId, { focused: true });
   }
 
   async setAnswerWith(v) {
@@ -547,8 +562,8 @@ class YavarSidePanel {
       library: () => this.openLibrary(),
       history: () => this.openLibrary('answers'),
       notes: () => this.toggleNotes(),
-      settings: () => chrome.runtime.openOptionsPage(),
-      manage_models: () => chrome.runtime.openOptionsPage(),
+      settings: () => this.openSettings(),
+      manage_models: () => this.openSettings('models'),
       first_done: () => this.firstRunDone(),
       new: () => this.newConversation(),
       chat: () => this.setView('chat'),

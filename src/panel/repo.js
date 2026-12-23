@@ -54,9 +54,9 @@ export class RepoPart {
     if (res.ok) return res;
     const err = new Error(
       res.status === 403 || res.status === 429
-        ? (token ? 'GitHub rate limit or access denied' : 'GitHub rate limit hit (60/hr without a token), add a free token in Settings')
+        ? (token ? 'GitHub rate limit or access denied' : 'GitHub rate limit hit (60/hr without a token), add a free token in Settings → Data & access')
         : res.status === 404
-          ? (token ? notFound : 'not found (private repo? add a GitHub token in Settings)')
+          ? (token ? notFound : 'not found (private repo? add a GitHub token in Settings → Data & access)')
           : 'GitHub ' + res.status);
     err.status = res.status;
     throw err;

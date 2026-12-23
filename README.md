@@ -155,7 +155,7 @@ Yavar asks for broad permissions to do its job. Here's what they are and why:
 
 ## Configuration
 
-Settings live on the options page (`options.html`, or **⋯ → Settings** in Yavar); prompt templates are on its **Prompts** tab, and the extras that are off by default (IELTS practice, Add to Morfia) on **Labs**. Shortcuts are changed at `chrome://extensions/shortcuts`.
+Settings live on the options page (`options.html`, or **⋯ → Settings** in Yavar); it has a page each for everyday choices, models and APIs, prompts, and data and access; prompt templates are on its **Prompts** tab, and the extras that are off by default (IELTS practice, Add to Morfia) on **Labs**. Shortcuts are changed at `chrome://extensions/shortcuts`.
 
 ## Development
 

@@ -237,7 +237,7 @@ class OptionsPage {
 
     this.modelsList.innerHTML = this.models.map(m => `
       <div class="model-row">
-        <span class="model-row-icon" data-model="${this.escapeHtml(m.id)}" aria-hidden="true">${this.escapeHtml((m.name || '?').trim().charAt(0).toUpperCase())}</span>
+        <span class="model-row-icon" data-model="${this.escapeHtml(m.id)}" aria-hidden="true">${this.escapeHtml((m.name || '?').trim().replace(/^(.)(.?).*$/, (_, a, b) => a.toUpperCase() + b.toLowerCase()))}</span>
         <span class="model-row-info">
           <span class="model-row-name">${this.escapeHtml(m.name)}</span>
           <span class="model-row-url">${this.escapeHtml(m.url)}</span>
@@ -349,7 +349,9 @@ class OptionsPage {
   // the chosen models (kept in the order you chose them)
   async loadFreeModels() {
     const btn = document.getElementById('load-free-models');
+    const label = btn.textContent;
     btn.disabled = true;
+    btn.textContent = 'Loading…';
     try {
       const res = await fetch(`${OPENROUTER_BASE}/models`);
       if (!res.ok) throw new Error('OpenRouter answered ' + res.status);
@@ -361,6 +363,7 @@ class OptionsPage {
       this.showToast('Could not load the models: ' + e.message, true);
     } finally {
       btn.disabled = false;
+      btn.textContent = label;
     }
   }
 
@@ -397,6 +400,8 @@ class OptionsPage {
 
   async testApi() {
     const out = document.getElementById('test-api-result');
+    const btn = document.getElementById('test-api');
+    btn.disabled = true;   // one test at a time: a paid model may answer
     const route = buildRoute(await loadApiConfig());
     out.textContent = 'Asking…';
     try {
@@ -407,6 +412,8 @@ class OptionsPage {
       if (step.paid) this.showSpend();
     } catch (e) {
       out.textContent = '✕ ' + e.message;
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -696,7 +703,7 @@ class OptionsPage {
 
   // ===== Pages =====
   showPage() {
-    const pages = ['general', 'prompts', 'labs'];
+    const pages = ['general', 'models', 'prompts', 'data', 'labs'];
     const page = pages.find(p => location.hash === '#' + p) || 'general';
     for (const p of pages) document.getElementById('page-' + p).hidden = p !== page;
     document.querySelectorAll('.page-nav a').forEach(a => {

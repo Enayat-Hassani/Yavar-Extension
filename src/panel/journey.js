@@ -8,6 +8,7 @@ import { idbGet } from '../utils/idb.js';
 import { folderId } from '../utils/folders.js';
 import { extractImports, resolveImports } from '../utils/github.js';
 import { renderMarkdown } from '../utils/markdown.js';
+import { waiting, message } from '../utils/states.js';
 
 export class JourneyPart {
   // The big picture first: the free chat reads the README and core files and
@@ -207,11 +208,10 @@ export class JourneyPart {
     // A failed new overview says so, even when an older map exists
     if (this._journeyPending || this._journeyError || !j) {
       this.walkBody.innerHTML = this._journeyPending
-        ? `<div class="sheet-wait"><span class="files-spinner"></span>Reading the README and core files for the big picture…<div class="sheet-live"></div></div>`
-        : `<div class="sheet-intro"><p>⚠️ Could not get an overview${this._journeyError ? `: ${esc(this._journeyError)}` : ''}.</p>` +
-          `<div class="jr-actions jr-start">` +
-            (j ? `<button type="button" class="files-link-btn jr-link" data-wk="map">Back to the current map</button>` : '<span></span>') +
-            `<button type="button" class="files-send jr-primary" data-wk="journey-create">Ask again</button></div></div>` +
+        ? waiting('Reading the README and core files for the big picture…', { live: true })
+        : message(`Couldn't get an overview${this._journeyError ? `: ${this._journeyError}` : ''}`, { failed: true, actions: [
+          { label: 'Ask again', attr: 'data-wk="journey-create"' },
+          ...(j ? [{ label: 'Back to the current map', attr: 'data-wk="map"' }] : [])] }) +
           this.replyDisclosure(this._journeyRaw) + other;
       return;
     }

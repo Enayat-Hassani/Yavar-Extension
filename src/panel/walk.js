@@ -4,6 +4,7 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 import { renderMarkdown } from '../utils/markdown.js';
+import { waiting, message } from '../utils/states.js';
 import { icon } from '../utils/icons.js';
 import { walkPrompt, parseWalkthrough, compareTyped, quizPrompt, parseQuiz, textSha } from '../utils/walkthrough.js';
 import { nextCandidates, nextPrompt, parseNext, isDocPath, moveInPath } from '../utils/journey.js';
@@ -491,12 +492,11 @@ export class WalkPart {
       : this.journey && !w?.change ? `<button type="button" class="wk-map" data-wk="map">‹ Map</button>` : '';
     if (!w?.blocks) {
       this.walkBody.innerHTML = (toMap ? `<div class="wk-bar">${toMap}</div>` : '') + (w?.error
-        ? `<div class="sheet-intro"><p>⚠️ Could not ${w.doc ? 'sum up the document' : 'make the walkthrough'}: ${esc(w.error)}.</p>` +
-          `<button type="button" class="files-send jr-primary" data-wk="retry">Ask again</button></div>` +
+        ? message(`Couldn't ${w.doc ? 'sum up the document' : 'make the walkthrough'}: ${w.error}`, { failed: true, actions: [{ label: 'Ask again', attr: 'data-wk="retry"' }] }) +
           this.replyDisclosure(this._walkRaw)
-        : `<div class="sheet-wait"><span class="files-spinner"></span>${w?.change ? `Reading the diff of ${esc(w.change.label.toLowerCase())}…`
-          : w?.doc ? `The AI is reading ${esc(w.path.split('/').pop())}…`
-            : `The AI is splitting ${esc(w?.path?.split('/').pop())} into blocks…`}<div class="sheet-live"></div></div>`);
+        : waiting(w?.change ? `Reading the diff of ${w.change.label.toLowerCase()}…`
+          : w?.doc ? `The AI is reading ${w.path.split('/').pop()}…`
+            : `The AI is splitting ${w?.path?.split('/').pop() || 'the file'} into blocks…`, { live: true }));
       return;
     }
     if (w.change) return w.summaryOpen ? this.renderReviewSummary() : this.renderChangeWalk(toMap);

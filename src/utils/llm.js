@@ -138,7 +138,7 @@ export async function streamChat({ base, key, model, messages, signal, onDelta, 
 // failed. skip(step) may return a reason not to try a model (the budget).
 // Stopping (signal) ends the whole route, not just one model.
 export async function askRoute(route, messages, { signal, onDelta, onAttempt, skip, fetchImpl = fetch } = {}) {
-  if (!route.length) throw new Error('no API models set up: add an OpenRouter key or a local gateway in Settings');
+  if (!route.length) throw new Error('no API models set up: add an OpenRouter key or a local gateway in Settings → Models');
   const failures = [];
   const now = Date.now();
   const awake = route.filter(s => !(resting.get(`${s.base} ${s.model}`) > now));

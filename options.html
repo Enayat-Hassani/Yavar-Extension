@@ -13,22 +13,88 @@
     <header class="header">
       <h1>Yavar Settings</h1>
       <nav class="page-nav" aria-label="Settings pages">
-        <a href="#general" data-page="general">General</a>
+        <a href="#general" data-page="general">Everyday</a>
+        <a href="#models" data-page="models">Models</a>
         <a href="#prompts" data-page="prompts">Prompts</a>
+        <a href="#data" data-page="data">Data &amp; access</a>
         <a href="#labs" data-page="labs">Labs</a>
       </nav>
     </header>
 
     <main class="settings-container" id="page-general">
-      <!-- Models -->
-      <section class="settings-section" id="models">
-        <h2>Models</h2>
+      <!-- How Yavar asks -->
+      <section class="settings-section">
+        <h2>Asking the AI</h2>
+
         <div class="setting-item">
           <label for="default-ai">Open Yavar with</label>
           <select id="default-ai"></select>
           <p class="help-text">Switching models in Yavar changes this too.</p>
         </div>
 
+
+        <div class="setting-item">
+          <label class="toggle-label">
+            <span>Send floating-menu prompts right away</span>
+            <input type="checkbox" id="setting-auto-submit">
+            <span class="toggle"></span>
+          </label>
+          <p class="help-text">On: <em>Explain</em> or <em>Summarize</em> on selected text is asked at once. Off: it waits in Yavar's message box so you can add to it.</p>
+        </div>
+
+        <div class="setting-item">
+          <label class="toggle-label">
+            <span>Private chats</span>
+            <input type="checkbox" id="setting-temp-chats">
+            <span class="toggle"></span>
+          </label>
+          <p class="help-text">Yavar's questions run in a temporary chat (ChatGPT, Claude, Gemini), so they don't fill your chat history. Save the answers you want to keep.</p>
+        </div>
+
+        <div class="setting-item">
+          <label class="toggle-label">
+            <span>Buttons under answers in the chat</span>
+            <input type="checkbox" id="setting-inchat">
+            <span class="toggle"></span>
+          </label>
+          <p class="help-text">Save, → Notes and Copy MD under each answer, when you open the chat itself.</p>
+        </div>
+      </section>
+
+      <!-- Floating menu -->
+      <section class="settings-section">
+        <h2>Floating menu</h2>
+        <div class="setting-item">
+          <label class="toggle-label">
+            <span>Show a menu when you select text</span>
+            <input type="checkbox" id="enable-floating-menu" checked>
+            <span class="toggle"></span>
+          </label>
+        </div>
+
+        <div class="setting-item">
+          <label for="disabled-site">Never show it on</label>
+          <div class="input-row">
+            <input type="text" id="disabled-site" placeholder="A domain, e.g. docs.google.com">
+            <button id="add-site-btn" class="btn-secondary">Add</button>
+          </div>
+          <div id="disabled-sites-list" class="disabled-sites-list"></div>
+        </div>
+      </section>
+
+      <!-- Keyboard Shortcuts -->
+      <section class="settings-section">
+        <h2>Keyboard shortcuts</h2>
+        <div class="shortcuts-info" id="shortcuts-list"></div>
+        <button id="configure-shortcuts-btn" class="btn-secondary">Change shortcuts in Chrome</button>
+      </section>
+
+    </main>
+
+    <main class="settings-container" id="page-models" hidden>
+      <!-- Models -->
+      <section class="settings-section" id="chat-models">
+        <h2>Chat sites</h2>
         <div id="models-list" class="models-list"></div>
 
         <form id="add-model-form" class="add-model-form">
@@ -82,91 +148,8 @@
         </div>
 
         <div class="setting-item">
-          <button id="test-api" class="btn-primary">Test</button>
+          <button id="test-api" class="btn-primary">Test the API</button>
           <p id="test-api-result" class="help-text" aria-live="polite"></p>
-        </div>
-      </section>
-
-      <!-- How Yavar asks -->
-      <section class="settings-section">
-        <h2>Asking the AI</h2>
-
-        <div class="setting-item">
-          <label class="toggle-label">
-            <span>Send floating-menu prompts right away</span>
-            <input type="checkbox" id="setting-auto-submit">
-            <span class="toggle"></span>
-          </label>
-          <p class="help-text">On: <em>Explain</em> or <em>Summarize</em> on selected text is asked at once. Off: it waits in Yavar's message box so you can add to it.</p>
-        </div>
-
-        <div class="setting-item">
-          <label class="toggle-label">
-            <span>Private chats</span>
-            <input type="checkbox" id="setting-temp-chats">
-            <span class="toggle"></span>
-          </label>
-          <p class="help-text">Yavar's questions run in a temporary chat (ChatGPT, Claude, Gemini), so they don't fill your chat history. Save the answers you want to keep.</p>
-        </div>
-
-        <div class="setting-item">
-          <label class="toggle-label">
-            <span>Buttons under answers in the chat</span>
-            <input type="checkbox" id="setting-inchat">
-            <span class="toggle"></span>
-          </label>
-          <p class="help-text">Save, → Notes and Copy MD under each answer, when you open the chat itself.</p>
-        </div>
-      </section>
-
-      <!-- Floating menu -->
-      <section class="settings-section">
-        <h2>Floating menu</h2>
-        <div class="setting-item">
-          <label class="toggle-label">
-            <span>Show a menu when you select text</span>
-            <input type="checkbox" id="enable-floating-menu" checked>
-            <span class="toggle"></span>
-          </label>
-        </div>
-
-        <div class="setting-item">
-          <label for="disabled-site">Never show it on</label>
-          <div class="input-row">
-            <input type="text" id="disabled-site" placeholder="A domain, e.g. docs.google.com">
-            <button id="add-site-btn" class="btn-secondary">Add</button>
-          </div>
-          <div id="disabled-sites-list" class="disabled-sites-list"></div>
-        </div>
-      </section>
-
-      <!-- GitHub -->
-      <section class="settings-section">
-        <h2>GitHub access</h2>
-        <div class="setting-item">
-          <label for="github-token">Personal access token (optional)</label>
-          <div class="input-row">
-            <input type="password" id="github-token" placeholder="ghp_…" autocomplete="off">
-            <button id="save-github-token" class="btn-secondary">Save</button>
-          </div>
-          <p class="help-text">Raises the rate limit from 60 to 5,000 requests an hour and lets Yavar read your private repos. A read-only token is enough (classic <code>public_repo</code>, or fine-grained "Contents: read"). Stored on this device only, never synced or exported.</p>
-        </div>
-      </section>
-
-      <!-- Keyboard Shortcuts -->
-      <section class="settings-section">
-        <h2>Keyboard shortcuts</h2>
-        <div class="shortcuts-info" id="shortcuts-list"></div>
-        <button id="configure-shortcuts-btn" class="btn-secondary">Change shortcuts in Chrome</button>
-      </section>
-
-      <!-- Data Management -->
-      <section class="settings-section">
-        <h2>Your data</h2>
-        <div class="data-actions">
-          <button id="export-settings-btn" class="btn-secondary" title="Settings, prompt templates and models">Export settings</button>
-          <button id="import-settings-btn" class="btn-secondary">Import settings</button>
-          <button id="reset-settings-btn" class="btn-danger">Reset settings</button>
         </div>
       </section>
     </main>
@@ -197,6 +180,31 @@
         <div id="review-steps" class="templates-list"></div>
       </section>
 
+    </main>
+
+    <main class="settings-container" id="page-data" hidden>
+      <!-- Data Management -->
+      <section class="settings-section">
+        <h2>Your data</h2>
+        <div class="data-actions">
+          <button id="export-settings-btn" class="btn-secondary" title="Settings, prompt templates and models">Export settings</button>
+          <button id="import-settings-btn" class="btn-secondary">Import settings</button>
+          <button id="reset-settings-btn" class="btn-danger">Reset settings</button>
+        </div>
+      </section>
+
+      <!-- GitHub -->
+      <section class="settings-section">
+        <h2>GitHub access</h2>
+        <div class="setting-item">
+          <label for="github-token">Personal access token (optional)</label>
+          <div class="input-row">
+            <input type="password" id="github-token" placeholder="ghp_…" autocomplete="off">
+            <button id="save-github-token" class="btn-secondary">Save</button>
+          </div>
+          <p class="help-text">Raises the rate limit from 60 to 5,000 requests an hour and lets Yavar read your private repos. A read-only token is enough (classic <code>public_repo</code>, or fine-grained "Contents: read"). Stored on this device only, never synced or exported.</p>
+        </div>
+      </section>
     </main>
 
     <main class="settings-container" id="page-labs" hidden>
