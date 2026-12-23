@@ -2,53 +2,18 @@
    Same colours as the side panel. */
 
 :root {
-  --bg-primary: #f8f8fa;
-  --text-primary: #1d1d1f;
-  --text-secondary: #6e6e73;
-  --accent: #0071e3;
-  --on-accent: #ffffff;
-  --border: rgba(0, 0, 0, 0.08);
-  --surface: #ffffff;
   --band: color-mix(in srgb, var(--accent) 11%, transparent);
   --add: #1f883d;
   --del: #cf222e;
-  --cm-keyword: #ad3da4;
-  --cm-string: #c41a16;
-  --cm-comment: #707f8c;
-  --cm-number: #1c00cf;
-  --cm-def: #0f68a0;
-  --cm-builtin: #804fb8;
-  --cm-property: #3e8087;
-  --danger: #ff3b30;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --dur-base: 200ms;
   --dur-slow: 600ms;
-  --ease-std: cubic-bezier(0.2, 0, 0, 1);
   --line: 20px;
-  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-primary: #1c1c1e;
-    --text-primary: #f5f5f7;
-    --text-secondary: #a1a1a6;
-    --accent: #0a84ff;
-    --border: rgba(255, 255, 255, 0.1);
-    --surface: #2c2c2e;
     --band: color-mix(in srgb, var(--accent) 20%, transparent);
     --add: #3fb950;
     --del: #f85149;
-    --cm-keyword: #ff7ab2;
-    --cm-string: #ff8170;
-    --cm-comment: #7f8c98;
-    --cm-number: #d9c97c;
-    --cm-def: #6bdfff;
-    --cm-builtin: #dabaff;
-    --cm-property: #78c2b3;
-    --danger: #ff453a;
-    color-scheme: dark;
   }
 }
 
@@ -109,7 +74,7 @@ body {
   padding: 3px 10px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--band);
   border-radius: 999px;
 }
@@ -123,7 +88,7 @@ body {
   width: 30px;
   height: 30px;
   font: 600 16px/1 inherit;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--band);
   border: none;
   border-radius: 50%;
@@ -139,7 +104,7 @@ body {
   color: var(--text-secondary);
   text-decoration: none;
 }
-.rd-github:hover { color: var(--accent); text-decoration: underline; }
+.rd-github:hover { color: var(--accent-ink); text-decoration: underline; }
 .rd-github:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 
 .rd-main {
@@ -151,7 +116,7 @@ body {
 /* Editing a local file: quiet Edit and Done, a filled Save once there's
    something to save */
 .rd-status { flex: none; font-size: 12px; color: var(--text-secondary); }
-.rd-status.is-error { flex: 0 1 auto; min-width: 0; color: var(--danger); }
+.rd-status.is-error { flex: 0 1 auto; min-width: 0; color: var(--danger-ink); }
 .rd-btn {
   flex: none;
   min-height: 28px;
@@ -159,14 +124,14 @@ body {
   font: inherit;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: none;
   border: none;
   border-radius: 999px;
   cursor: pointer;
 }
 .rd-btn:hover { background: var(--band); }
-.rd-btn-primary { color: var(--on-accent); background: var(--accent); }
+.rd-btn-primary { color: var(--on-accent); background: var(--accent-fill); }
 .rd-btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, black); }
 .rd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rd-btn[hidden] { display: none; }
@@ -187,11 +152,11 @@ body {
   cursor: pointer;
 }
 .rd-toggle:hover { color: var(--text-primary); background: var(--band); }
-.rd-toggle[aria-pressed="true"] { color: var(--accent); background: var(--band); font-weight: 600; }
+.rd-toggle[aria-pressed="true"] { color: var(--accent-ink); background: var(--band); font-weight: 600; }
 .rd-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* A Markdown file, rendered */
-.rd-md { max-width: 760px; margin: 0 auto; padding: 24px 32px 40vh; font-size: 14.5px; line-height: 1.65; overflow-wrap: anywhere; }
+.rd-md { max-width: 760px; margin: 0 auto; padding: 24px 32px 40vh; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
 .rd-md[hidden] { display: none; }
 .rd-md > :first-child { margin-top: 0; }
 .rd-md h1, .rd-md h2, .rd-md h3, .rd-md h4 { margin: 1.6em 0 0.5em; line-height: 1.3; }
@@ -201,14 +166,14 @@ body {
 .rd-md p, .rd-md ul, .rd-md ol, .rd-md blockquote, .rd-md .md-table, .rd-md .md-code { margin: 0 0 1em; }
 .rd-md ul, .rd-md ol { padding-left: 1.5em; }
 .rd-md li + li { margin-top: 0.25em; }
-.rd-md a { color: var(--accent); }
+.rd-md a { color: var(--accent-ink); }
 .rd-md blockquote { padding: 0 1em; color: var(--text-secondary); border-left: 3px solid var(--border); }
 .rd-md hr { margin: 1.5em 0; border: none; border-top: 1px solid var(--border); }
 .rd-md code { padding: 1px 5px; font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }
 .rd-md .md-code { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
 .rd-md .md-code-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 12px; font-size: 12px; color: var(--text-secondary); border-bottom: 1px solid var(--border); }
 .rd-md .md-code-bar span { flex: 1; }
-.rd-md .md-code-bar button, .rd-md .md-code-more { font: inherit; font-size: 12px; color: var(--accent); background: none; border: none; cursor: pointer; }
+.rd-md .md-code-bar button, .rd-md .md-code-more { font: inherit; font-size: 12px; color: var(--accent-ink); background: none; border: none; cursor: pointer; }
 .rd-md .md-code pre { margin: 0; padding: 12px; overflow-x: auto; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .rd-md .md-code pre code { padding: 0; font: inherit; background: none; border: none; }
 .rd-md .md-code.is-folded pre { max-height: 22em; overflow: hidden; }
@@ -298,7 +263,7 @@ body {
   width: 15px;
   height: var(--line);
   padding: 0;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: none;
   border: none;
   border-radius: 4px;

@@ -1,47 +1,14 @@
 /* Yavar - Options Page Styles */
 
 :root {
-  --bg-primary: #f8f8fa;        /* same page colour as the panel */
-  --bg-secondary: #ffffff;
+  --bg-secondary: #ffffff;      /* cards here are white, on the panel's page colour */
   --bg-tertiary: #e8e8ed;
-  --text-primary: #1d1d1f;
-  --text-secondary: #6e6e73;
-  --accent: #0071e3;
-  --accent-hover: #0077ed;
-  --danger: #ff3b30;
-  --success: #34c759;
-  --border: rgba(0, 0, 0, 0.08);
-  --on-accent: #ffffff;
-  /* Model marks, as in the panel */
-  --brand-neutral: #6e6e73;
-  --brand-chatgpt: #10a37f;
-  --brand-claude: #d97757;
-  --brand-gemini: linear-gradient(135deg, #4285f4, #9b72cb);
-  /* Shape and motion: the same scale as the side panel */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 18px;
-  --dur-quick: 140ms;
-  --dur-base: 200ms;
-  --ease-std: cubic-bezier(0.2, 0, 0, 1);
-  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-primary: #1c1c1e;
     --bg-secondary: #2c2c2e;
     --bg-tertiary: #3a3a3c;
-    --text-primary: #f5f5f7;
-    --text-secondary: #a1a1a6;
-    --accent: #0a84ff;
-    --accent-hover: #409cff;
-    --danger: #ff453a;
-    --success: #30d158;
-    --border: rgba(255, 255, 255, 0.1);
-    color-scheme: dark;
   }
 }
 
@@ -245,7 +212,7 @@ body {
 }
 
 .toggle-label input:checked + .toggle {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
 }
 
@@ -269,7 +236,7 @@ body {
 }
 
 .btn-primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: white;
 }
 
@@ -288,15 +255,14 @@ body {
   border-color: var(--accent);
 }
 
+/* Quiet until aimed at: it shouldn't be the loudest thing on the page */
 .btn-danger {
-  background: var(--danger);
-  color: white;
+  background: none;
+  color: var(--danger-ink);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-.btn-danger:hover {
-  background: color-mix(in srgb, var(--danger) 85%, #000);
-  box-shadow: 0 2px 8px rgba(255, 59, 48, 0.2);
-}
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
 /* Disabled Sites */
 .input-row {
@@ -337,7 +303,7 @@ body {
 }
 
 .disabled-site-tag button:hover {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 /* Shortcuts Info */
@@ -475,7 +441,7 @@ kbd {
 /* IELTS coach steps */
 .coach-step-name { flex: 1; font-size: 14px; font-weight: 600; }
 .btn-small { padding: 4px 10px; font-size: 12px; }
-.coach-step-error { margin-top: 6px; font-size: 12px; color: var(--danger); }
+.coach-step-error { margin-top: 6px; font-size: 12px; color: var(--danger-ink); }
 #coach-about { font-family: inherit; font-size: 14px; resize: none; }
 
 .template-icon-input:focus,
@@ -503,7 +469,7 @@ kbd {
 .btn-icon-danger:hover {
   background: rgba(255, 59, 48, 0.1);
   border-color: rgba(255, 59, 48, 0.3);
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .templates-actions {

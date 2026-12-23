@@ -709,6 +709,7 @@ export class WalkPart {
     if (!menu || menu.hidden === !open) return false;
     menu.hidden = !open;
     menu.previousElementSibling.setAttribute('aria-expanded', String(open));
+    if (open) menu.querySelector('button')?.focus({ preventScroll: true });
     return true;
   }
 

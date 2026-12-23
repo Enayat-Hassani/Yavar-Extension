@@ -19,6 +19,7 @@ import { JourneyPart } from './panel/journey.js';
 import { ReviewPart } from './panel/review.js';
 import { ComposerPart } from './panel/composer.js';
 import { ResumePart } from './panel/resume.js';
+import { FocusPart } from './panel/focus.js';
 import { TabPart } from './panel/tab.js';
 import { CapturePart } from './panel/capture.js';
 import { HistoryPart } from './panel/history.js';
@@ -67,6 +68,7 @@ class YavarSidePanel {
     await this.loadModels();
     this.updateModelPill();
     this.bindEvents();
+    this.setupSheets();
     this.loadCurrentAI();
     this.setupIframeMessageListener();
     this.setupStorageListener();
@@ -183,17 +185,22 @@ class YavarSidePanel {
       e.stopPropagation();   // the document handler would close a lens picker this opens
       if (item.disabled) return;
       if (this.toolMenu.dataset.kind === 'command' && this._cmd) { this.pickCommand(item.dataset.tool); return; }
-      this.toolMenu.classList.add('hidden');
+      this.closeToolMenu({ refocus: true });   // what it runs may move the focus on
       this.runTool(item.dataset.tool);
     });
     this.toolMenu?.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.toolMenu.classList.add('hidden');
+      if (e.key === 'Escape') this.closeToolMenu({ refocus: true });
+      else if (e.key === 'Tab') this.closeToolMenu();
+      else this.menuKey(this.toolMenu, e);
     });
 
     this.walkPanel = document.getElementById('walk-panel');
     this.walkBody = document.getElementById('walk-body');
     document.getElementById('walk-close')?.addEventListener('click', () => this.walkPanel.classList.add('hidden'));
     this.walkPanel?.addEventListener('keydown', (e) => {
+      // The dock's open ⋯ menu takes the arrows first
+      const extra = this.walkBody.querySelector('.wk-extra:not([hidden])');
+      if (extra && this.menuKey(extra, e)) return;
       // ← → (or k j) step through the walk, unless you're typing; [ ] a
       // change's files; ↓ ↑ read on into the next change once the sheet is
       // scrolled to its end (or back at its top), and scroll it until then
@@ -247,7 +254,7 @@ class YavarSidePanel {
 
     // Close popovers when clicking outside
     document.addEventListener('click', (e) => {
-      if (!this.toolMenu?.contains(e.target)) this.toolMenu?.classList.add('hidden');
+      if (!this.toolMenu?.contains(e.target)) this.closeToolMenu();
     });
 
     // Notification dismiss
@@ -473,13 +480,16 @@ class YavarSidePanel {
       `</button>`).join('');
   }
 
-  toggleToolMenu(kind, anchor, fromKeyboard = false) {
+  toggleToolMenu(kind, anchor) {
     const menu = this.toolMenu;
     if (!menu) return;
     if (!menu.classList.contains('hidden') && menu.dataset.kind === kind) {
-      menu.classList.add('hidden');
+      this.closeToolMenu({ refocus: true });
       return;
     }
+    this._menuAnchor?.setAttribute('aria-expanded', 'false');
+    this._menuAnchor = anchor;
+    anchor.setAttribute('aria-expanded', 'true');
     this._cmd = null;
     menu.dataset.kind = kind;
     const title = { add: 'Add to message', prompts: 'Use a prompt', more: '', models: '' }[kind];
@@ -505,7 +515,7 @@ class YavarSidePanel {
       menu.style.left = Math.max(8, r.left) + 'px';
       menu.style.top = Math.max(8, r.top - menu.offsetHeight - 8) + 'px';
     }
-    if (fromKeyboard) menu.querySelector('button:not([disabled])')?.focus();
+    menu.querySelector('button:not([disabled])')?.focus({ preventScroll: true });   // the arrow keys go on from here
   }
 
   // One place for every action: the start page, the menus, the context menu
@@ -592,11 +602,11 @@ class YavarSidePanel {
     document.getElementById('app-new')?.addEventListener('click', () => this.newConversation());
     document.getElementById('app-model')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleToolMenu('models', e.currentTarget, e.detail === 0);
+      this.toggleToolMenu('models', e.currentTarget);
     });
     document.getElementById('app-more')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleToolMenu('more', e.currentTarget, e.detail === 0);
+      this.toggleToolMenu('more', e.currentTarget);
     });
     this.setupPicker();
     // "↓ Latest" when you've scrolled up away from the newest message
@@ -660,7 +670,7 @@ class YavarSidePanel {
     });
     document.getElementById('composer-add')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleToolMenu('add', e.currentTarget, e.detail === 0);
+      this.toggleToolMenu('add', e.currentTarget);
     });
     document.getElementById('composer-items')?.addEventListener('click', (e) => {
       if (e.target.closest('[data-clear-tool]')) { this.clearComposerTool(); this.threadInput.focus(); return; }
@@ -1032,7 +1042,7 @@ class YavarSidePanel {
 
 // The panel's features live in src/panel/, one class of methods each; their
 // methods join the panel's here, so each keeps `this` as the panel.
-for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
+for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, FocusPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part.prototype))) {
     if (name === 'constructor') continue;
     if (name in YavarSidePanel.prototype) throw new Error(`${part.name}.${name} is defined twice`);
