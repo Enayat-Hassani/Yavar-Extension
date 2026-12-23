@@ -61,6 +61,7 @@ export class WalkPart {
     const value = { ...state, opened: Date.now() };
     try {
       await chrome.storage.local.set({ [key]: value });
+      await this.noteReading(key, value);
     } catch (e) {
       await this.pruneWalks({ force: true });
       try { await chrome.storage.local.set({ [key]: value }); } catch (e2) {
@@ -90,6 +91,7 @@ export class WalkPart {
     }
     if (!drop.length) return;
     await chrome.storage.local.remove(drop);
+    await this.dropReading(drop);
     this.showNotification(`Made room: ${drop.length} saved walk${drop.length === 1 ? '' : 's'} you hadn't opened for the longest were removed`);
   }
 
@@ -539,7 +541,7 @@ export class WalkPart {
           { act: 'quiz', short: 'Quiz', full: 'Quiz me' },
           { act: 'lines', short: 'Lines', full: 'Line by line' },
           { act: 'bugs', short: 'Bugs', full: 'Find bugs' },
-          { act: 'better', short: 'Improve', full: 'Better ways' },
+          { act: 'better', short: 'Improve', full: 'Improve it' },
           { act: 'tests', short: 'Tests', full: 'How to test it' }
         ])) +
       `</div>`;
@@ -567,7 +569,7 @@ export class WalkPart {
 
   // A change, file by file and in each file change by change. The file owns
   // its header (path, counts, a sentence on what changed in it), Find bugs,
-  // Better ways and questions; a change owns its explanation. The dots step
+  // Improve it and questions; a change owns its explanation. The dots step
   // the file's changes; › goes on to the next file after its last one.
   renderChangeWalk(back) {
     const w = this.walk;
@@ -640,7 +642,7 @@ export class WalkPart {
         // Each change is explained line by line as it opens, so judging it comes first
         this.dockActs([
           { act: 'bugs', short: 'Bugs', full: 'Find bugs' },
-          { act: 'better', short: 'Improve', full: 'Better ways' },
+          { act: 'better', short: 'Improve', full: 'Improve it' },
           { act: 'more', short: 'Explain', full: 'Explain more' },
           prose ? { act: 'lines', short: 'In brief', full: 'In brief' } : { act: 'lines', short: 'Lines', full: 'Line by line' },
           { act: 'tests', short: 'Tests', full: 'How to test it' },
@@ -797,7 +799,7 @@ export class WalkPart {
     const topic = c ? w.key : this.readTopic();
     const chat = this.claimChat(topic);
     const repo = c ? (c.owner ? `${c.owner}/${c.repo}` : c.repo) : this.repoDisplayName();
-    // In a change, Find bugs, Better ways, tests and questions are about the
+    // In a change, Find bugs, Improve it, tests and questions are about the
     // whole file (bugs sit between its changes); the rest about one change
     const f = c ? fileGroups(w.blocks).find(g => i >= g.first && i <= g.last) : null;
     const fileLevel = !!c && ['bugs', 'better', 'tests', 'ask'].includes(act);
@@ -867,7 +869,7 @@ export class WalkPart {
         fname: first ? w.fname : '', intro: !w.summary, skipped: w.skipped || [], edits: this._promptEdits, brief, about });
       if (first) attachments = [{ filename: w.fname, content: changePack(w.blocks, w.what) }];
     } else if (['bugs', 'better', 'tests'].includes(act)) {
-      label = { bugs: 'Find bugs', better: 'Better ways', tests: 'How to test it' }[act];
+      label = { bugs: 'Find bugs', better: 'Improve it', tests: 'How to test it' }[act];
       // In a change, the question is about what it adds or changes
       prompt = `I'm reading ${where}${c ? '; look at the code they add or change' : ''}. ${intentText(this._promptEdits, act)} ${whole}\n\n${block}${cite}`;
     } else if (act === 'more') {

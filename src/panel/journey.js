@@ -129,6 +129,7 @@ export class JourneyPart {
     const keys = Object.keys(all).filter(k => k === `journey:${id}` || k === `readMarks:${id}` ||
       (k.startsWith(`walk:${id}:`) && !k.startsWith(`walk:${id}:@`)));
     await chrome.storage.local.remove(keys);
+    await this.dropReading(keys);
   }
 
   // From the map: delete this project's reading and go back to where it began

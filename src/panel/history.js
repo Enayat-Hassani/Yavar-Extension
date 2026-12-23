@@ -1,6 +1,12 @@
 // Saved answers: storage, the panel, and export.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
+import { renderMarkdown } from '../utils/markdown.js';
+
+// Answers drawn at once; the rest wait behind a button
+const PAGE = 60;
+const PREVIEW = 400;
+
 export class HistoryPart {
   // History is kept in memory after the first read (it can be several MB);
   // writes go through setHistory, and changes from another Yavar window come
@@ -106,15 +112,15 @@ export class HistoryPart {
       this.historyList.innerHTML = `<div class="history-empty">${
         history.length
           ? 'No matches.'
-          : 'No saved answers yet.<br>Open an AI chat, then click <strong>Save answer</strong> (or press Ctrl+Shift+S).'
+          : 'No saved answers yet.<br>Press the bookmark under an answer to keep it here.'
       }</div>`;
       return;
     }
 
-    this.historyList.innerHTML = filtered.map(e => {
+    const shown = Math.max(PAGE, this._historyShown || 0);
+    this.historyList.innerHTML = filtered.slice(0, shown).map(e => {
       const date = new Date(e.ts).toLocaleString();
       const answer = e.answer || '';
-      const preview = this.escapeHtml(answer.slice(0, 240)) + (answer.length > 240 ? '…' : '');
       const promptLine = e.prompt
         ? `<div class="history-prompt" title="${this.escapeHtml(e.prompt)}">${this.escapeHtml(e.prompt.slice(0, 140))}</div>`
         : '';
@@ -126,14 +132,25 @@ export class HistoryPart {
             <span class="history-date">${date}</span>
           </div>
           ${promptLine}
-          <div class="history-answer" data-act="expand" data-id="${e.id}" title="Click to expand">${preview}</div>
+          <div class="history-answer md" data-act="expand" data-id="${e.id}">${this.savedMarkdown(answer, true)}</div>
           <div class="history-item-actions">
+            ${answer.length > PREVIEW ? `<button class="history-btn" data-act="more" data-id="${e.id}" aria-expanded="false">Read all</button>` : ''}
             <button class="history-btn" data-act="copy" data-id="${e.id}">Copy</button>
             <button class="history-btn" data-act="notes" data-id="${e.id}">→ Notes</button>
             <button class="history-btn history-btn-danger" data-act="delete" data-id="${e.id}">Delete</button>
           </div>
         </div>`;
-    }).join('');
+    }).join('') + (filtered.length > shown
+      ? `<button type="button" class="history-btn history-more" data-act="page">Show older answers (${filtered.length - shown})</button>` : '');
+  }
+
+  // A saved answer as it looked when it was written; the preview is its start
+  savedMarkdown(answer, preview = false) {
+    const box = document.createElement('div');
+    box.innerHTML = renderMarkdown(preview && answer.length > PREVIEW ? answer.slice(0, PREVIEW) + '…' : answer).html;
+    box.querySelectorAll('.is-folded').forEach(el => el.classList.remove('is-folded'));
+    box.querySelectorAll('[data-md-act]').forEach(el => el.remove());
+    return box.innerHTML;
   }
 
   handleHistoryListClick(e) {
@@ -151,7 +168,9 @@ export class HistoryPart {
     const btn = e.target.closest('.history-btn');
     if (!btn) return;
     const { act, id } = btn.dataset;
-    if (act === 'copy') this.copyHistoryEntry(id);
+    if (act === 'page') { this._historyShown = Math.max(PAGE, this._historyShown || 0) + PAGE; this.renderHistory(); return; }
+    if (act === 'more') this.toggleHistoryAnswer(btn.closest('.history-item').querySelector('.history-answer'));
+    else if (act === 'copy') this.copyHistoryEntry(id);
     else if (act === 'notes') this.insertHistoryToNotes(id);
     else if (act === 'delete') this.deleteHistoryEntry(id);
   }
@@ -159,11 +178,13 @@ export class HistoryPart {
   // Swap the short preview for the full answer (and back). Full text is only
   // read on demand so the list stays light with many long entries.
   async toggleHistoryAnswer(el) {
-    if (window.getSelection()?.toString()) return; // don't collapse while selecting text
+    const btn = el.closest('.history-item').querySelector('[data-act="more"]');
+    if (!btn || window.getSelection()?.toString()) return; // all of it shows, or text is being selected
     const expanded = el.classList.toggle('expanded');
     const answer = (await this.getHistory()).find(x => x.id === el.dataset.id)?.answer || '';
-    el.textContent = expanded ? answer : answer.slice(0, 240) + (answer.length > 240 ? '…' : '');
-    el.title = expanded ? 'Click to collapse' : 'Click to expand';
+    el.innerHTML = this.savedMarkdown(answer, !expanded);
+    btn.textContent = expanded ? 'Show less' : 'Read all';
+    btn.setAttribute('aria-expanded', String(expanded));
   }
 
   async copyHistoryEntry(id) {

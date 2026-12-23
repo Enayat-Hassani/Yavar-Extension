@@ -128,8 +128,10 @@ export class AnswersPart {
         card.classList.add('is-failed');
         body.querySelector('.answer-wait')?.remove();
         status('⚠️ ' + msg);
-        // A failed answer can be asked again; nothing else applies
-        foot.querySelectorAll('[data-ans]:not([data-ans="retry"]):not([data-ans="askchat"])').forEach(b => b.remove());
+        // A failed answer can be asked again, or the chat shown to see why
+        foot.querySelectorAll('[data-ans]:not([data-ans="retry"]):not([data-ans="askchat"]):not([data-ans="chat"])').forEach(b => b.remove());
+        const chat = foot.querySelector('[data-ans="chat"]');
+        if (chat) { chat.textContent = `Show ${chatName}`; chat.title = 'See what the chat shows, or sign in there'; }
         foot.hidden = !foot.children.length;
       }
     };

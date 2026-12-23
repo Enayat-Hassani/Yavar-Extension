@@ -32,6 +32,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   const existing = await chrome.storage.sync.get('settings');
   if (!existing.settings) {
     await chrome.storage.sync.set({ settings: defaultSettings });
+    if (details.reason === 'install') await chrome.storage.local.set({ firstRun: true });
   }
   
   // Create context menus

@@ -205,8 +205,12 @@ export class ComposerPart {
       return;
     }
     const items = this.composerItems.slice();
-    if (!mode && !text) return;
-    if (this.threadBusy()) return;
+    // Only attachments: Send asks the first of the actions offered for them
+    if (!mode && !text) mode = suggestActions(items)[0]?.id;
+    if (!mode && !text) {
+      if (items.length) this.showNotification('Type a question about what you added');
+      return;
+    }
     let prompt = text;
     let label = text;
     if (items.length) {

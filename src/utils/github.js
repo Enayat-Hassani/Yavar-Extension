@@ -276,7 +276,7 @@ export const READ_MODES = [
   { id: 'lines',   label: 'Line by line', hint: 'Walk through the code slowly' },
   { id: 'fit',     label: 'How it fits', hint: 'Its role in the whole repo' },
   { id: 'bugs',    label: 'Find bugs', hint: 'Bugs, risks, edge cases' },
-  { id: 'better',  label: 'Better ways', hint: 'Simpler or safer alternatives' },
+  { id: 'better',  label: 'Improve it', hint: 'Simpler or safer alternatives' },
   { id: 'quiz',    label: 'Quiz me', hint: 'Test your understanding' },
   { id: 'add',     label: 'Just add', hint: 'Attach without a question' }
 ];

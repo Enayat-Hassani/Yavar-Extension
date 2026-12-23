@@ -291,7 +291,7 @@ export function carryNotes(before, parts) {
   return notes;
 }
 
-// A file's parts, for a question about the file (Find bugs, Better ways,
+// A file's parts, for a question about the file (Find bugs, Improve it,
 // a question): where it is and each part's diff
 export function fileContext(parts) {
   const b = parts[0];

@@ -11,7 +11,7 @@ const DEFAULT_SETTINGS = {
   defaultAI: 'chatgpt',
   enableFloatingMenu: true,
   disabledSites: [],
-  autoSubmit: false,
+  autoSubmit: true,
   tempChats: true,
   inChatButtons: true,
   answerWith: 'chat',

@@ -202,7 +202,7 @@ export class ChatPart {
     const fail = {
       ANSWER_CAPTURE_FAILED: data.reason === 'no-messages' ? 'no answer in the chat yet' : 'could not read the answer',
       ANSWER_WATCH_FAILED: 'answer reading is not supported on this model',
-      ANSWER_WATCH_NOT_SENT: "the chat didn't send the message (open the chat with 💬 and press send there)",
+      ANSWER_WATCH_NOT_SENT: "the chat didn't send the message (show the chat and press send there)",
       ANSWER_WATCH_STALLED: 'no reply from the AI',
       ANSWER_WATCH_TIMEOUT: 'no reply from the AI',
       ANSWER_WATCH_ERROR: `the chat showed "${String(data.message || 'an error').slice(0, 100)}"`
@@ -250,7 +250,7 @@ export class ChatPart {
           return this.chatOpens();
         });
         if (!(await this.untilStopped(this._preparing))) {
-          throw new Error(`${name} didn't open here. Check your connection, or show the chat (💬) to see if it needs you to sign in`);
+          throw new Error(`${name} didn't open here. Check your connection, or show the chat to see if it needs you to sign in`);
         }
         const reply = this.chatRequest('WATCH_FOR_ANSWER', { timeoutMs: 120000, onProgress });
         reply.catch(() => {});   // stopped while the files are still going in
@@ -268,6 +268,7 @@ export class ChatPart {
         this.forwardToIframe({ prompt, autoSubmit: true });
         answer = await reply;
       }
+      if (this._firstRun) this.firstRunDone();
       session.asks++;
       session.chars += prompt.length + String(answer || '').length + attachments.reduce((n, a) => n + (a.content?.length || 0), 0);
       return answer;

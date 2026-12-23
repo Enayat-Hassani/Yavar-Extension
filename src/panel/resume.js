@@ -1,8 +1,11 @@
-// The conversation, kept while the browser is open: closing the panel, or
+// Picking up where you left off: the conversation and unfinished reading.
+// The conversation is kept while the browser is open: closing the panel, or
 // Chrome reloading it, brings back the questions, their answers and the
 // message being written. Kept per window in chrome.storage.session, which is
 // memory only, so a private chat never reaches the disk.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
+
+import { folderById } from '../utils/folders.js';
 
 // chrome.storage.session holds 10 MB for everything; a longer conversation
 // keeps its newest turns
@@ -63,5 +66,66 @@ export class ResumePart {
     this.renderComposer();
     this.threadInput.dispatchEvent(new Event('input'));
     this.threadBody.lastElementChild?.scrollIntoView({ block: 'end' });
+  }
+
+  // ----- What you're partway through reading -----
+
+  // A short list beside the saved walks (which can be megabytes), newest
+  // first: the files and GitHub changes begun and not finished. A folder's
+  // own changes are left out: they are read afresh from Changes.
+  async noteReading(id, w) {
+    const c = w.change;
+    if (!w.blocks?.length || c?.local) return;
+    const n = w.blocks.length;
+    const progress = c ? this.changeProgress(w) : '';
+    const finished = c ? /^(All|Read)/.test(progress) : w.current === n - 1 && w.range.end >= w.total;
+    const t = this.repoTree;
+    const entry = {
+      id, ts: Date.now(), change: !!c, block: w.current,
+      name: c ? c.title || c.label : w.path.split('/').pop(),
+      where: c ? `${c.owner}/${c.repo}` : this.repoDisplayName(),
+      at: c ? progress || 'Just begun' : `Block ${w.current + 1} of ${n}`,
+      repo: c || !t ? null : { source: t.source || 'github', owner: t.owner, repo: t.repo, ref: t.ref, name: this.repoDisplayName() }
+    };
+    try {
+      const { readingNow = [] } = await chrome.storage.local.get('readingNow');
+      const rest = readingNow.filter(r => r.id !== id);
+      await chrome.storage.local.set({ readingNow: finished ? rest : [entry, ...rest].slice(0, 12) });
+    } catch (e) { /* the walk itself is saved */ }
+  }
+
+  async dropReading(ids) {
+    try {
+      const { readingNow = [] } = await chrome.storage.local.get('readingNow');
+      const left = readingNow.filter(r => !ids.includes(r.id));
+      if (left.length < readingNow.length) await chrome.storage.local.set({ readingNow: left });
+    } catch (e) { /* dropped when it's opened */ }
+  }
+
+  async loadReadingNow() {
+    try {
+      const { readingNow = [], firstRun } = await chrome.storage.local.get(['readingNow', 'firstRun']);
+      this._readingNow = readingNow;
+      this._firstRun = !!firstRun;
+      this.renderHome();
+    } catch (e) { /* the start page without them */ }
+  }
+
+  async firstRunDone() {
+    this._firstRun = false;
+    this.renderHome();
+    try { await chrome.storage.local.remove('firstRun'); } catch (e) { /* shown once more */ }
+  }
+
+  async resumeReading(id) {
+    const r = (this._readingNow || []).find(x => x.id === id);
+    if (!r) return;
+    // A folder needs Chrome's permission again after a restart, within this click
+    if (r.repo?.source === 'local') {
+      const handle = await folderById(r.repo.repo);
+      try { await handle?.requestPermission({ mode: 'read' }); } catch (e) { /* restoreSource says what to do */ }
+    }
+    if (!(await this.reopenWalk({ id, block: r.block }, r.repo))) return this.dropReading([id]);
+    this.followWalk();
   }
 }

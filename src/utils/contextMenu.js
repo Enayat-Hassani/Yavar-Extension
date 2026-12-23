@@ -1,6 +1,7 @@
 // Context Menu Handler
 
 import { openPanel, handToPanel } from './panel.js';
+import { intentText, loadEdits } from './intents.js';
 
 export const ContextMenuHandler = {
   async createMenus() {
@@ -22,14 +23,14 @@ export const ContextMenuHandler = {
 
     chrome.contextMenus.create({
       id: 'yavar-screenshot',
-      title: 'Capture screenshot for Yavar',
+      title: 'Pick a part of this page for Yavar',
       contexts: ['page']
     });
 
-    // GitHub-specific: Explain code with Guided Study mode
+    // On GitHub: Explain, as everywhere else, asked about the selected code
     chrome.contextMenus.create({
       id: 'yavar-explain-code',
-      title: '🎓 Explain Code with Yavar',
+      title: 'Explain this code with Yavar',
       contexts: ['selection'],
       documentUrlPatterns: ['https://github.com/*']
     });
@@ -50,32 +51,23 @@ export const ContextMenuHandler = {
         break;
 
       case 'yavar-explain-code':
-        await this.explainCodeWithGuidedStudy(info.selectionText, tab);
+        await this.explainCode(info.selectionText, tab);
         break;
     }
   },
 
-  async explainCodeWithGuidedStudy(selectionText, tab) {
+  async explainCode(selectionText, tab) {
     try {
-      // Wrap code in Guided Study template
-      const prompt = `Explain this to me using your guided study mode:
-
-\`\`\`
-${selectionText}
-\`\`\``;
-
-      // Copy to clipboard via Yavar
       // Open first: sidePanel.open() must run before any await to keep the
       // user gesture from the menu click.
       const opening = openPanel({ windowId: tab.windowId });
-      await handToPanel(tab.windowId, { pendingText: prompt });
+      const prompt = `${intentText(await loadEdits().catch(() => ({})), 'explain')}\n\n\`\`\`\n${selectionText}\n\`\`\``;
+      await handToPanel(tab.windowId, { pendingAutoSubmit: prompt, pendingPromptLabel: 'Explain this code', lastSubmitTime: Date.now() });
       await opening;
     } catch (error) {
       console.error('[Yavar] Explain code failed:', error);
     }
   },
-
-
 
   async sendSelectionToYavar(text, tab) {
     try {
@@ -102,10 +94,10 @@ ${selectionText}
 
   async captureAndSend(tab) {
     try {
-      // Open first (needs the menu click's user gesture), then capture
+      // Open first (needs the menu click's user gesture), then pick on the
+      // page, as + → Screenshot and the shortcut do
       const opening = openPanel({ windowId: tab.windowId });
-      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-      await handToPanel(tab.windowId, { pendingScreenshot: dataUrl });
+      await handToPanel(tab.windowId, { pendingAction: 'screenshot' });
       await opening;
     } catch (error) {
       console.error('[Yavar] Screenshot capture failed:', error);

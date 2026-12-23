@@ -43,9 +43,9 @@
   --warning: #b25e00;
   /* Model marks: whose chat it is */
   --brand-neutral: #6e6e73;
-  --brand-chatgpt: #10a37f;
-  --brand-claude: #d97757;
-  --brand-gemini: linear-gradient(135deg, #4285f4, #9b72cb);
+  --brand-chatgpt: #0b7d61;
+  --brand-claude: #b3532f;
+  --brand-gemini: linear-gradient(135deg, #2b6de0, #8455bd);
   --brand-api: #1d1d1f;          /* the logo's tile: models Yavar calls itself */
   /* Space: a 4px grid */
   --sp-1: 4px;
@@ -237,9 +237,9 @@ html, body {
 /* ========== Notification Bar ========== */
 .notification-bar {
   position: fixed;
-  top: 16px;
+  bottom: 14px;
   left: 50%;
-  transform: translateX(-50%) translateY(-100px);
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -253,11 +253,13 @@ html, body {
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-lg);
   z-index: 1000;
-  transition: transform var(--dur-slow) var(--ease-std);
+  transition: transform var(--dur-slow) var(--ease-std), opacity var(--dur-base) var(--ease-std), visibility var(--dur-base);
 }
 
 .notification-bar.hidden {
-  transform: translateX(-50%) translateY(-100px);
+  transform: translateX(-50%) translateY(16px);
+  opacity: 0;
+  visibility: hidden;
 }
 
 .notification-bar:not(.hidden) {
@@ -674,9 +676,8 @@ html, body {
   font-size: 13px;
   color: var(--text-primary);
   line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 120px;
+  overflow-wrap: anywhere;
+  max-height: 132px;
   overflow: hidden;
   margin-bottom: 10px;
   cursor: pointer;
@@ -687,6 +688,12 @@ html, body {
   cursor: text;
   user-select: text;
 }
+
+.history-item:has([data-act="more"]) .history-answer:not(.expanded) {
+  mask-image: linear-gradient(black calc(100% - 36px), transparent);
+}
+
+.history-more { align-self: center; }
 
 .history-item-actions {
   display: flex;
@@ -1181,6 +1188,18 @@ button.lens-item:focus-visible {
 }
 
 .home-hero { padding: var(--sp-1) var(--sp-1) 0; }
+
+.home-label { margin: 0 0 6px var(--sp-1); font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+
+.home-first {
+  padding: var(--sp-4);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: var(--r-lg);
+  background: var(--accent-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.home-first > div { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); }
 
 .home-kicker {
   display: block;
@@ -1681,11 +1700,11 @@ button.lens-item:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font: 700 11px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font: 700 10.5px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: var(--on-accent);
   background: var(--brand-neutral);
 }
-.app-model .model-mark { width: 18px; height: 18px; border-radius: var(--r-sm); font-size: 10px; }
+.app-model .model-mark { width: 20px; height: 20px; border-radius: var(--r-sm); font-size: 10px; }
 .model-mark[data-model="chatgpt"] { background: var(--brand-chatgpt); }
 .model-mark[data-model="claude"] { background: var(--brand-claude); }
 .model-mark[data-model="gemini"] { background: var(--brand-gemini); }
