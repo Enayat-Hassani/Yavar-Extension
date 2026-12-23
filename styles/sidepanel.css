@@ -286,6 +286,20 @@ html, body {
   border-radius: 50%;
 }
 
+.notification-undo {
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--r-sm, 8px);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notification-undo:hover { background: var(--accent-soft); }
+
 .notification-dismiss:hover {
   background: var(--fill-hover);
   color: var(--text-primary);
@@ -992,6 +1006,9 @@ html, body {
 
 .sheet-live ol { padding-left: 20px; margin: 0; }
 .sheet-live li { margin: 3px 0; animation: fadeIn var(--dur-base) var(--ease-std); }
+.sheet-ask p { margin: 0 0 10px; color: var(--text-primary); }
+.sheet-ask-acts { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.sheet-ask .sheet-ask-note { margin: 0; font-size: 12px; color: var(--text-secondary); }
 .sheet-live-hint { color: var(--text-secondary); }
 
 /* ========== Tool menus (+, prompts, ⋯) ==========

@@ -5,6 +5,7 @@
 import { journeyPrompt, parseJourney, connectionTree, pickCoreFiles, isDocPath, moveInPath } from '../utils/journey.js';
 import { isReadablePath } from '../utils/github.js';
 import { idbGet } from '../utils/idb.js';
+import { folderId } from '../utils/folders.js';
 import { extractImports, resolveImports } from '../utils/github.js';
 import { renderMarkdown } from '../utils/markdown.js';
 
@@ -79,7 +80,7 @@ export class JourneyPart {
     // Folders opened before the recent list existed are only in lastFolder
     if (!recent.length && window.showDirectoryPicker) {
       const last = await idbGet('lastFolder');
-      if (last) recent = [{ name: last.name, handle: last, ts: 0 }];
+      if (last) recent = [{ name: await folderId(last), handle: last, ts: 0 }];
     }
     this._recentFolders = recent;
     let states = {};

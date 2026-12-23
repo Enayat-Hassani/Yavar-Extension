@@ -4,6 +4,7 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 import { idbGet, idbSet } from '../utils/idb.js';
+import { folderId, folderById } from '../utils/folders.js';
 import {
   parseGitHubUrl,
   refCandidates,
@@ -330,8 +331,7 @@ export class RepoPart {
     const t = this.repoTree;
     if (r.source === 'local') {
       if (t?.source === 'local' && t.repo === r.repo && this.localRoot) return true;
-      const recent = ((await idbGet('recentFolders')) || []).map(x => x.handle);
-      const handle = [await idbGet('lastFolder'), ...recent].find(h => h?.name === r.repo);
+      const handle = await folderById(r.repo);
       if (!handle || (await handle.queryPermission({ mode: 'read' })) !== 'granted') return false;
       return this.openLocalFolder({ handle });
     }
@@ -416,6 +416,7 @@ export class RepoPart {
   // chosen from the recent list. Otherwise the system folder picker opens.
   async openLocalFolder({ reuse = false, handle: chosen = null } = {}) {
     let tree;
+    let id = '';   // what tells this folder from another with its name
     try {
       if (window.showDirectoryPicker) {
         let handle = chosen || (reuse ? await idbGet('lastFolder') : null);
@@ -425,7 +426,7 @@ export class RepoPart {
         }
         if (!handle) handle = await window.showDirectoryPicker({ id: 'yavar-reader', mode: 'read' });
         idbSet('lastFolder', handle);
-        await this.rememberFolder(handle);
+        id = await this.rememberFolder(handle);
         this.localRoot = handle;
         this.showNotification(`Reading ${handle.name}…`);
         tree = await this.scanDirectoryHandle(handle);
@@ -446,7 +447,7 @@ export class RepoPart {
     }
 
     this.repoTree = {
-      source: 'local', owner: '', repo: tree.name, ref: '', truncated: tree.truncated,
+      source: 'local', owner: '', repo: id || tree.name, ref: '', truncated: tree.truncated,
       items: tree.items, ...this.deriveTree(tree)
     };
     this.localFiles = tree.files;
@@ -540,16 +541,17 @@ export class RepoPart {
     return this.truncateText(await file.text(), maxChars);
   }
 
-  // The last few folders opened, newest first, for "Read a project folder"
+  // The last few folders opened, newest first, for "Read a project folder".
+  // Resolves to the folder's id (utils/folders.js).
   async rememberFolder(handle) {
-    const recent = (await idbGet('recentFolders')) || [];
+    const id = await folderId(handle);
     const others = [];
-    for (const r of recent) {
-      let same = r.name === handle.name;
-      try { same = same && await r.handle.isSameEntry(handle); } catch (e) { /* treat same name as same */ }
-      if (!same) others.push(r);
+    for (const r of (await idbGet('recentFolders')) || []) {
+      const name = await folderId(r.handle);
+      if (name !== id) others.push({ ...r, name });
     }
-    await idbSet('recentFolders', [{ name: handle.name, handle, ts: Date.now() }, ...others].slice(0, 6));
+    await idbSet('recentFolders', [{ name: id, handle, ts: Date.now() }, ...others].slice(0, 6));
+    return id;
   }
 
   // A small preview card for a README: first paragraph, plus one-click actions.

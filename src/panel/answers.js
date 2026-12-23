@@ -193,6 +193,7 @@ export class AnswersPart {
       if (inThread) {
         if (handoff && !opts.handoff) this._handoff = false;   // the new model has it now
         this._turns = [...this.threadTurns(), { q: saveAs?.prompt || title, a: text, by: card.el.querySelector('.answer-title').textContent, el: card.el }];
+        this.keepThread();
       }
       if (api && inThread) this.suggestFollowups(card.el, saveAs?.prompt || '', text);
       return text;
@@ -203,9 +204,10 @@ export class AnswersPart {
   }
 
   // Three short next questions under the latest API answer, from a free
-  // model only (never the paid one). Tapping one asks it.
+  // model only (never the paid one) at the service that answered, so the
+  // conversation goes nowhere new. Tapping one asks it.
   async suggestFollowups(cardEl, question, answer) {
-    const route = buildRoute(await loadApiConfig()).filter(s => !s.paid);
+    const route = buildRoute(await loadApiConfig()).filter(s => !s.paid && s.base === this._lastApiStep?.base);
     if (!route.length) return;
     let list = [];
     try {

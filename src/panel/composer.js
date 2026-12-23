@@ -143,6 +143,7 @@ export class ComposerPart {
   updateSendState() {
     const ready = !!this.threadInput?.value.trim() || !!this.composerItems?.length;
     this.appView?.classList.toggle('can-send', ready);
+    this.keepThreadSoon();
   }
 
   // A tool makes the message box its mode (a chip you can remove), and

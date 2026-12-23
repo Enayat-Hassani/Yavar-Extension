@@ -32,7 +32,7 @@ import { langFromPath, blobUrl } from './utils/github.js';
 import { cmModeFor, defineGenericMode, closeBracketKeys } from './utils/codeEditor.js';
 import { editedLines, shiftRange, shiftWalk, textSha } from './utils/walkthrough.js';
 import { diffRows } from './utils/changes.js';
-import { idbGet } from './utils/idb.js';
+import { folderById } from './utils/folders.js';
 import { openPanel, handToPanel } from './utils/panel.js';
 
 // This window, known up front: the panel must open within the click, before any await
@@ -235,14 +235,6 @@ function place(lines, scroll = true, pulse = true) {
 
 // ----- Editing a local file -----
 
-// The folder a local file came from: the one last opened, or one of the
-// recent folders, matched by name (handles are kept in IndexedDB by the panel)
-async function folderFor(name) {
-  const last = await idbGet('lastFolder');
-  if (last?.name === name) return last;
-  return ((await idbGet('recentFolders')) || []).find(r => r.name === name)?.handle || null;
-}
-
 async function fileIn(dir, path) {
   const parts = path.split('/');
   for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
@@ -254,7 +246,7 @@ async function fileIn(dir, path) {
 // picker can't be written back
 async function offerEdit(view) {
   if (view.repo.source !== 'local' || view.repo.ref || !window.FileSystemFileHandle?.prototype.createWritable) return;
-  const dir = await folderFor(view.repo.repo);
+  const dir = await folderById(view.repo.repo);
   if (view === current && !editing) $('rd-edit').hidden = !dir;
 }
 
@@ -264,8 +256,8 @@ async function startEdit() {
   const view = current;
   const name = view.path.split('/').pop();
   try {
-    const dir = await folderFor(view.repo.repo);
-    if (!dir) throw new Error(`${view.repo.repo} is no longer in Yavar's recent folders; open it again from the panel`);
+    const dir = await folderById(view.repo.repo);
+    if (!dir) throw new Error(`${view.repo.repo} is not a folder Yavar knows; open it again from the panel`);
     if (await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error(`Chrome didn't allow changes to ${view.repo.repo}`);
     const handle = await fileIn(dir, view.path);
     const file = await handle.getFile();
@@ -464,7 +456,7 @@ async function checkDisk() {
   if (checking || editing || document.hidden || view?.repo?.source !== 'local' || view.repo.ref || view.diff) return;
   checking = true;
   try {
-    const dir = await folderFor(view.repo.repo);
+    const dir = await folderById(view.repo.repo);
     if (!dir || await dir.queryPermission({ mode: 'read' }) !== 'granted') return;
     const file = await (await fileIn(dir, view.path)).getFile();
     const id = `${view.repo.repo}:${view.path}`;

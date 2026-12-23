@@ -13,9 +13,10 @@
     <!-- Notification Bar -->
     <div id="notification-bar" class="notification-bar hidden" role="status" aria-live="polite">
       <div class="notification-content">
-        <span id="notification-text">Text copied! Press Cmd+V to paste into ChatGPT</span>
+        <span id="notification-text"></span>
       </div>
-      <button id="notification-dismiss" class="notification-dismiss">✕</button>
+      <button type="button" id="notification-undo" class="notification-undo" hidden>Undo</button>
+      <button type="button" id="notification-dismiss" class="notification-dismiss" aria-label="Dismiss">✕</button>
     </div>
 
     <!-- Main iframe container - Full height -->

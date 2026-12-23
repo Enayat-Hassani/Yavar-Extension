@@ -24,11 +24,10 @@ export class HistoryPart {
   }
 
   // Resolves to whether it was saved: long answers can fill the 10 MB Chrome
-  // gives an extension before there are 200. Nothing is deleted to make room.
+  // gives an extension. Nothing is deleted to make room: that's for you to do.
   async addHistoryEntry(entry) {
     try {
-      // keep the 200 most recent
-      await this.setHistory([entry, ...(await this.getHistory())].slice(0, 200));
+      await this.setHistory([entry, ...(await this.getHistory())]);
       return true;
     } catch (e) {
       console.error('[Yavar] Failed to save the answer:', e);
@@ -40,19 +39,36 @@ export class HistoryPart {
   }
 
   async deleteHistoryEntry(id) {
-    await this.setHistory((await this.getHistory()).filter(e => e.id !== id));
+    const gone = (await this.getHistory()).filter(e => e.id === id);
+    if (!gone.length) return;
+    await this.setHistory(this._history.filter(e => e.id !== id));
     this.renderHistory();
+    this.showNotification('Answer deleted', { undo: () => this.restoreHistory(gone) });
   }
 
   async clearHistory() {
+    const gone = await this.getHistory();
     await this.setHistory([]);
+    this.renderHistory();
+    this.showNotification(`Deleted ${gone.length} saved answer${gone.length === 1 ? '' : 's'}`, { undo: () => this.restoreHistory(gone) });
+  }
+
+  // Undo: deleted answers go back in their place, beside any saved since
+  async restoreHistory(gone) {
+    const now = await this.getHistory();
+    const have = new Set(now.map(e => e.id));
+    try {
+      await this.setHistory([...now, ...gone.filter(e => !have.has(e.id))].sort((a, b) => (b.ts || 0) - (a.ts || 0)));
+    } catch (e) {
+      this.showNotification(`⚠️ Couldn't bring them back: ${e.message}`);
+    }
     this.renderHistory();
   }
 
-  handleClearHistoryClick() {
-    if (!this.confirmTwice('history')) return;
-    this.clearHistory();
-    this.showNotification('🗑️ History cleared');
+  async handleClearHistoryClick() {
+    if (!(await this.getHistory()).length) return;
+    if (!this.confirmTwice('history', 'Click again to delete every saved answer')) return;
+    await this.clearHistory();
   }
 
   toggleHistory() {
@@ -141,7 +157,7 @@ export class HistoryPart {
   }
 
   // Swap the short preview for the full answer (and back). Full text is only
-  // read on demand so the list stays light with 200 long entries.
+  // read on demand so the list stays light with many long entries.
   async toggleHistoryAnswer(el) {
     if (window.getSelection()?.toString()) return; // don't collapse while selecting text
     const expanded = el.classList.toggle('expanded');

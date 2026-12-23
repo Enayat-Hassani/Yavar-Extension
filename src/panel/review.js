@@ -217,6 +217,7 @@ export class ReviewPart {
   // Walk a change of a folder (your work, or a commit). Its diff's hash
   // tells a walk of the same changes (opened again) from one that moved on.
   async openLocalChange(change, emptyNote, key = change.key) {
+    const name = this.repoTree?.repo;
     try {
       const diff = await this.localDiff({ ...change, key });
       if (!diff) {
@@ -237,6 +238,7 @@ export class ReviewPart {
       // The start page offers this folder next time, one click away
       if (this.localRoot && this._reviewFolder !== this.localRoot) {
         this._reviewFolder = this.localRoot;
+        this._reviewName = name;
         idbSet('reviewFolder', this.localRoot);
         this.renderHome();
       }

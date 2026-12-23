@@ -43,7 +43,8 @@ export class NotesPart {
       placeholder: 'Write notes, code snippets, ideas...',
       autofocus: false
     });
-    this.cmEditor.on('change', () => this.saveNotes());
+    this.cmEditor.on('change', () => { if (!this._notesSyncing) this.saveNotes(); });
+    this._notesBy = { id: crypto.randomUUID(), n: 0 };
   }
 
   toggleNotes() {
@@ -78,10 +79,29 @@ export class NotesPart {
     }
   }
 
+  // The notes were changed in another Yavar window: this editor follows, so
+  // typing here doesn't write an older copy over them
+  onNotesChanged(changes) {
+    if (!changes.yavarNotes || !this._notesReady) return;
+    const by = changes.yavarNotesBy?.newValue;
+    if (by?.id === this._notesBy.id && by.n !== this._notesBy.n) return;   // more of this window's typing is on its way
+    const text = changes.yavarNotes.newValue || '';
+    if (text === this.cmEditor.getValue()) return;
+    const cursor = this.cmEditor.getCursor();
+    const { left, top } = this.cmEditor.getScrollInfo();
+    this._notesSyncing = true;
+    this.cmEditor.setValue(text);
+    this._notesSyncing = false;
+    this.cmEditor.setCursor(cursor, null, { scroll: false });
+    this.cmEditor.scrollTo(left, top);
+  }
+
   async saveNotes() {
     if (!this._notesReady) return false;
     try {
-      await chrome.storage.local.set({ yavarNotes: this.cmEditor.getValue() });
+      // Marked as this window's write, so the others take it and this one doesn't take it back
+      this._notesBy = { ...this._notesBy, n: this._notesBy.n + 1 };
+      await chrome.storage.local.set({ yavarNotes: this.cmEditor.getValue(), yavarNotesBy: this._notesBy });
       return true;
     } catch (e) {
       this.showNotification(`⚠️ Your notes weren't saved: ${e.message}`);
@@ -92,9 +112,14 @@ export class NotesPart {
   // One stray click shouldn't wipe notes
   handleClearNotesClick() {
     if (!this.cmEditor.getValue()) return;
-    if (!this.confirmTwice('notes')) return;
+    if (!this.confirmTwice('notes', 'Click again to clear your notes')) return;
+    const before = this.cmEditor.getValue();
     this.clearNotes();
-    this.showNotification('🗑️ Notes cleared');
+    // Undo keeps what was written since
+    this.showNotification('Notes cleared', { undo: () => {
+      const since = this.cmEditor.getValue();
+      this.cmEditor.setValue(since ? `${before}\n\n${since}` : before);
+    } });
   }
 
   downloadNotes() {
@@ -122,8 +147,7 @@ export class NotesPart {
   }
 
   clearNotes() {
-    this.cmEditor.setValue('');
-    this.saveNotes();
+    this.cmEditor.setValue('');   // saved by the editor's change event
   }
 
   async copyNotes() {

@@ -5,6 +5,7 @@ import { DEFAULT_MODELS, loadModels as loadStoredModels } from './utils/models.j
 import { PROMPTS_KEY, loadEdits } from './utils/intents.js';
 import { icon } from './utils/icons.js';
 import { idbGet } from './utils/idb.js';
+import { folderId } from './utils/folders.js';
 import { hasSidePanel } from './utils/panel.js';
 import { loadApiConfig, buildRoute } from './utils/llm.js';
 import { parseGitHubUrl } from './utils/github.js';
@@ -17,6 +18,7 @@ import { WalkPart } from './panel/walk.js';
 import { JourneyPart } from './panel/journey.js';
 import { ReviewPart } from './panel/review.js';
 import { ComposerPart } from './panel/composer.js';
+import { ResumePart } from './panel/resume.js';
 import { TabPart } from './panel/tab.js';
 import { CapturePart } from './panel/capture.js';
 import { HistoryPart } from './panel/history.js';
@@ -61,6 +63,7 @@ class YavarSidePanel {
     try { chrome.runtime.connect({ name: 'yavar-panel' }); } catch (e) { /* ignore */ }
     this.cacheElements();
     this.setupThread();
+    const thread = this.savedThread();
     await this.loadModels();
     this.updateModelPill();
     this.bindEvents();
@@ -69,6 +72,7 @@ class YavarSidePanel {
     this.setupStorageListener();
     this.loadPromptTemplates();
     this.initCodeMirror();
+    this.restoreThread(await thread);
     this.setupTabContext();
     this.drainPending();
     this.pruneWalks();
@@ -81,6 +85,7 @@ class YavarSidePanel {
     this.notificationBar = document.getElementById('notification-bar');
     this.notificationText = document.getElementById('notification-text');
     this.notificationDismiss = document.getElementById('notification-dismiss');
+    this.notificationUndo = document.getElementById('notification-undo');
 
     // Notes panel
     this.notesPanel = document.getElementById('notes-panel');
@@ -120,7 +125,12 @@ class YavarSidePanel {
       this.answerWith = settings?.answerWith === 'api' ? 'api' : 'chat';
       this._coachOn = !!settings?.ieltsCoach;
       loadEdits().then(r => { this._promptEdits = r; }).catch(() => {});
-      idbGet('reviewFolder').then(h => { if (h) { this._reviewFolder = h; this.renderHome(); } }).catch(() => {});
+      idbGet('reviewFolder').then(async h => {
+        if (!h) return;
+        this._reviewName = await folderId(h);
+        this._reviewFolder = h;
+        this.renderHome();
+      }).catch(() => {});
       this._morfiaOn = !!settings?.morfia;
       if (wanted && this.models.some(m => m.id === wanted)) {
         this.currentModelId = wanted;
@@ -241,6 +251,7 @@ class YavarSidePanel {
 
     // Notification dismiss
     this.notificationDismiss.addEventListener('click', () => this.hideNotification());
+    this.notificationUndo.addEventListener('click', () => { this.hideNotification(); this._undo?.(); this._undo = null; });
 
     // Notes panel buttons
     this.btnClearNotes.addEventListener('click', () => this.handleClearNotesClick());
@@ -357,6 +368,7 @@ class YavarSidePanel {
     // In case the bridge announced itself before we were listening
     try { this.aiFrame.contentWindow.postMessage({ action: 'BRIDGE_PING' }, '*'); } catch (e) { /* ignore */ }
 
+    this._frameLoadedAt = Date.now();
     setTimeout(() => {
       this.loadingState.classList.add('hidden');
     }, 500);
@@ -709,7 +721,7 @@ class YavarSidePanel {
     }
     // The project reviewed last, whatever the tab shows
     const review = this._reviewFolder
-      ? `<div class="home-group">${row('review_last', icon('diff'), `Changes · ${this._reviewFolder.name}`, 'Your work and recent commits, line by line')}</div>` : '';
+      ? `<div class="home-group">${row('review_last', icon('diff'), `Changes · ${this._reviewName || this._reviewFolder.name}`, 'Your work and recent commits, line by line')}</div>` : '';
     if (review) ctx = ctx.replace(row('review_changes', icon('diff'), 'Changes in a project folder', 'Your work before you commit or push, and recent commits'), '');
     this.threadBody.innerHTML =
       `<div class="home">` +
@@ -737,6 +749,7 @@ class YavarSidePanel {
     this._apiHistory = [];
     this._turns = [];
     this._handoff = false;
+    this.keepThread();
     this.renderHome();
     this.setView('app');
   }
@@ -748,6 +761,8 @@ class YavarSidePanel {
   // Stop waiting for the answer (the chat may still finish it; "Open chat" shows it)
   stopThread() {
     if (!this.threadBusy()) return;
+    this._askStop?.press();
+    if (!this._bridgeReady) this._chatQueue = [];   // not sent yet, and now it won't be
     if (this._apiAbort) { this._apiAbort.abort(); return; }
     this.postToChat({ action: 'STOP_WATCH' });
     this.cancelChatRequests('stopped');
@@ -808,6 +823,8 @@ class YavarSidePanel {
     this.openThread({ title, sub });
     this.addThreadQuestion(label, items);
     this.setBusy(true);
+    this._asking = label;   // kept, should the panel close before the answer
+    this.keepThread();
     try {
       const name = this.answerWith === 'api' ? 'API' : this.getCurrentModel()?.name || 'Answer';
       const text = await this.showAnswerIn(this.threadBody, name, prompt, { attachments, collapsible: false, saveAs: { prompt: label } });
@@ -818,17 +835,22 @@ class YavarSidePanel {
       return await this.answerWithFiles(this.threadBody, name, text, project, chat);
     } finally {
       this.setBusy(false);
+      this._asking = '';
+      this.keepThread();
       document.getElementById('thread-private')?.classList.toggle('hidden', !this._chatIsTemp || this.answerWith === 'api');
     }
   }
 
-  showNotification(text) {
+  // `undo`: a button that takes back what the message says was done
+  showNotification(text, { undo = null } = {}) {
     this.notificationText.textContent = text;
     this.notificationBar.classList.remove('hidden');
+    this.notificationUndo.hidden = !undo;
+    this._undo = undo;
 
     // Restart the timer so a newer message isn't hidden by an older one's timeout
     clearTimeout(this._notificationTimer);
-    this._notificationTimer = setTimeout(() => this.hideNotification(), 4000);
+    this._notificationTimer = setTimeout(() => this.hideNotification(), undo ? 10000 : 4000);
   }
 
   hideNotification() {
@@ -916,6 +938,7 @@ class YavarSidePanel {
       if (areaName === 'local' && changes.yavarHistory && this._history) {
         this._history = changes.yavarHistory.newValue || [];
       }
+      if (areaName === 'local') this.onNotesChanged(changes);
       if (areaName !== 'session') return;
 
       if (changes.fileEdited?.newValue) this.onFileEdited(changes.fileEdited.newValue);
@@ -986,7 +1009,7 @@ class YavarSidePanel {
 
 // The panel's features live in src/panel/, one class of methods each; their
 // methods join the panel's here, so each keeps `this` as the panel.
-for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
+for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part.prototype))) {
     if (name === 'constructor') continue;
     if (name in YavarSidePanel.prototype) throw new Error(`${part.name}.${name} is defined twice`);

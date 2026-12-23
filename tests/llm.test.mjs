@@ -153,3 +153,22 @@ test('a model still reasoning has started, so it is not given up on', async (t) 
   assert.equal(await ask('data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\n'), 'done');
   assert.match(await ask(': keep-alive\n\n'), /no answer in time/);
 });
+
+test('a model that goes silent partway through its answer is given up on', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const enc = new TextEncoder();
+  const { impl } = fakeFetch({ next: sse('whole answer') });
+  const calls = async (url, init) => (JSON.parse(init.body).model === 'next' ? impl(url, init) : new Response(new ReadableStream({
+    start(c) {
+      init.signal.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+      c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"half"}}]}\n\n'));
+    }
+  })));
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  const p = askRoute([step('stuck'), step('next')], [], { fetchImpl: calls });
+  await settle();
+  t.mock.timers.tick(39000);
+  await settle();
+  t.mock.timers.tick(2000);
+  assert.equal((await p).text, 'whole answer');
+});

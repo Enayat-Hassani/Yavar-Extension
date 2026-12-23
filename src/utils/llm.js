@@ -12,6 +12,10 @@ export const DEFAULT_MONTHLY_CAP = 3;
 
 // Free models can sit in a queue; give up on one that hasn't started by then
 const FIRST_TOKEN_MS = 25000;
+// …and on one that goes silent this long partway through its answer, or
+// while it is still reasoning (some send nothing for a minute or more)
+const STALL_MS = 40000;
+const THINKING_MS = 120000;
 
 // A model that said "rate limited" (429) is skipped for a minute, so each
 // question doesn't wait on it again. When every model is resting, all are tried.
@@ -87,9 +91,10 @@ export class ApiError extends Error {
 }
 
 // Stream one model's answer; onDelta gets the whole text so far, onStart
-// fires once the model is at work (its reasoning counts). Resolves
+// fires once the model is at work (its reasoning counts), onChunk (given the
+// text so far) whenever anything arrives after that, a keep-alive included. Resolves
 // to { text, usage } (usage: tokens, and on OpenRouter the cost in USD).
-export async function streamChat({ base, key, model, messages, signal, onDelta, onStart, fetchImpl = fetch }) {
+export async function streamChat({ base, key, model, messages, signal, onDelta, onStart, onChunk, fetchImpl = fetch }) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
   if (base === OPENROUTER_BASE) headers['X-Title'] = 'Yavar';
@@ -110,17 +115,19 @@ export async function streamChat({ base, key, model, messages, signal, onDelta, 
   let buf = '';
   let text = '';
   let usage = null;
+  let started = false;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     const parsed = parseSSE(buf + decoder.decode(value, { stream: true }));
     buf = parsed.rest;
     if (parsed.usage) usage = parsed.usage;
-    if (parsed.thinking || parsed.deltas.length) onStart?.();
+    if (!started && (parsed.thinking || parsed.deltas.length)) { started = true; onStart?.(); }
     if (parsed.deltas.length) {
       text += parsed.deltas.join('');
       onDelta?.(text);
     }
+    if (started) onChunk?.(text);
     if (parsed.done) break;
   }
   return { text, usage };
@@ -145,21 +152,24 @@ export async function askRoute(route, messages, { signal, onDelta, onAttempt, sk
     const ctrl = new AbortController();
     const onStop = () => ctrl.abort();
     signal?.addEventListener('abort', onStop, { once: true });
+    // Silent for too long, before it starts or partway: on to the next
     let started = false;
-    const firstToken = setTimeout(() => { if (!started) ctrl.abort(); }, FIRST_TOKEN_MS);
+    let quiet = null;
+    const waitFor = (ms) => { clearTimeout(quiet); quiet = setTimeout(() => ctrl.abort(), ms); };
+    waitFor(FIRST_TOKEN_MS);
     try {
       const { text, usage } = await streamChat({
         ...step, messages, signal: ctrl.signal, fetchImpl,
-        onStart: () => { started = true; }, onDelta
+        onStart: () => { started = true; }, onChunk: (soFar) => waitFor(soFar ? STALL_MS : THINKING_MS), onDelta
       });
       if (!text.trim()) throw new Error('empty answer');
       return { text, step, usage };
     } catch (e) {
       if (signal?.aborted) throw new DOMException('stopped', 'AbortError');
       if (e.status === 429) resting.set(`${step.base} ${step.model}`, Date.now() + REST_MS);
-      failures.push(`${step.label}: ${ctrl.signal.aborted ? 'no answer in time' : e.message}`);
+      failures.push(`${step.label}: ${ctrl.signal.aborted ? (started ? 'stopped partway through its answer' : 'no answer in time') : e.message}`);
     } finally {
-      clearTimeout(firstToken);
+      clearTimeout(quiet);
       signal?.removeEventListener('abort', onStop);
     }
   }

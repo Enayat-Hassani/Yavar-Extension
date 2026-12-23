@@ -1139,8 +1139,10 @@ export class WalkPart {
     draw();
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 
-    // A free model chooses between several candidates; without one, the order stands
-    if (candidates.length < 2) return;
+    // A free model chooses between several candidates; without one, the order
+    // stands. The project's summary goes with the question, so only when this
+    // project may go to the API models.
+    if (candidates.length < 2 || !(this.answerWith === 'api' || await this.sendsElsewhere(this.projectOf(this.readTopic())))) return;
     try {
       const route = buildRoute(await loadApiConfig()).filter(st => !st.paid);
       if (!route.length) return;
