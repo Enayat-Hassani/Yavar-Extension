@@ -2596,3 +2596,9 @@ button.lens-item:focus-visible {
 .answer-card:is(.is-failed, .is-stopped) .answer-foot { justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-2); }
 .answer-card.is-failed .answer-chip { margin-left: 0; }
 .answer-card.is-failed .answer-body:empty { display: none; }
+
+/* A message waiting for the answer before it */
+.composer-next { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) 0 var(--sp-5); font-size: var(--fs-sm); color: var(--text-secondary); }
+.composer-next[hidden] { display: none; }
+.composer-next button { min-height: 24px; padding: 2px 8px; font: inherit; color: var(--text-primary); background: none; border: none; border-radius: var(--r-sm); cursor: pointer; }
+.composer-next button:hover { background: var(--fill-hover); }

@@ -27,7 +27,7 @@
       content: '.markdown, .prose, [data-assistant-markdown], [data-markdown-text-style="assistant-message"]'
     },
     claude: {
-      message: 'div.font-claude-message, [data-testid="assistant-message"]',
+      message: 'div.font-claude-message, div.font-claude-response, [data-testid="assistant-message"]',
       content: null
     },
     gemini: {
@@ -37,7 +37,9 @@
   };
 
   // Present while a response is still streaming (used to warn about partial captures)
-  const STOP_SELECTORS = 'button[data-testid="stop-button"], button[aria-label*="Stop generating" i], button[aria-label*="Stop response" i], button[aria-label="Stop"]';
+  const STOP_SELECTORS = 'button[data-testid="stop-button"], button[aria-label*="Stop generating" i], button[aria-label*="Stop response" i], button[aria-label="Stop"], ' +
+    // The same in any language: Gemini's send button turned to stop, Claude's answer still arriving
+    'button.send-button.stop, [data-is-streaming="true"]';
 
   // Only the Yavar side panel may drive this bridge. The chat sites can be
   // framed by other pages too, and without this check any website could send
@@ -107,7 +109,7 @@
   // Stop: the site's own answer too, or the next question would wait for it
   function haltAnswer() {
     halted = true;
-    if (watchRequestId && !submitting) document.querySelector(STOP_SELECTORS)?.click();
+    if (watchRequestId && !submitting) [...document.querySelectorAll(STOP_SELECTORS)].find(el => el.matches('button'))?.click();
     stopAnswerWatch();
   }
 

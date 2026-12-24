@@ -170,7 +170,7 @@ export class AnswersPart {
       try {
         await this.showAnswerIn(container, nextOpts.via === 'chat' ? this.getCurrentModel()?.name || 'Chat' : title, prompt, nextOpts);
       } finally {
-        if (inThread) this.setBusy(false);
+        if (inThread) { this.setBusy(false); setTimeout(() => this.sendNext()); }
       }
     };
     const other = inThread && !api ? this.otherChat() : null;

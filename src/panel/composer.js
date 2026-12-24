@@ -192,8 +192,28 @@ export class ComposerPart {
       : `Ask ${this.answerWith === 'api' ? 'the API' : this.getCurrentModel()?.name || 'the AI'}, or type /`;
   }
 
+  // Written while an answer is still coming: it waits in the message box,
+  // where you can still change it, and goes when that answer is done. After
+  // one that failed or was stopped it stays unsent. `next`: false, or
+  // { mode } (one of the one-tap actions, or null for the text).
+  setNext(next) {
+    this._next = next;
+    document.getElementById('composer-next').hidden = !next;
+  }
+
+  sendNext() {
+    const next = this._next;
+    if (!next) return;
+    this.setNext(false);
+    const last = [...this.threadBody.querySelectorAll('.answer-card')].pop();
+    if (!last?.matches('.is-failed, .is-stopped')) this.sendComposer(next.mode);
+  }
+
   sendComposer(mode = null) {
-    if (this.threadBusy()) { if (!mode) this.stopThread(); return; }
+    if (this.threadBusy()) {
+      if (mode || this.threadInput.value.trim() || this.composerItems.length) this.setNext({ mode });
+      return;
+    }
     const text = this.threadInput.value.trim();
     const tool = !mode && this.composerTool && this.composerTools()[this.composerTool];
     if (tool) {
@@ -238,7 +258,7 @@ export class ComposerPart {
     this.composerItems = [];
     this.renderComposer();
     this.askInThread({
-      title: items[0]?.repo || 'Yavar', sub: '', label, prompt, items, project,
+      title: items[0]?.repo || 'Yavar', sub: '', label, typed: text, prompt, items, project,
       paths: items.filter(it => project && it.project && this.treeFor(it.project)).flatMap(it => it.paths || []),
       // A capture carries both a picture and text
       attachments: items.flatMap(it => [

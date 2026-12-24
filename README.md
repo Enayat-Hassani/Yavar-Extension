@@ -44,6 +44,8 @@ When a walkthrough, reading map or plan comes back in a form Yavar can't read, i
 
 **Answers inside Yavar**: every answer streams into the conversation as the AI writes it. Code blocks get Copy, each answer has Copy, Ask again and Save, and the composer asks follow-ups in the same chat. *Open in chat* shows the real chat whenever you want it (API answers have no chat page, so they offer *Ask* the chat site instead).
 
+**Asking on.** Write the next question while an answer is still coming and press Enter: it goes when that answer is done. **↑** in an empty message box brings back your last question with what was attached, **Esc** stops an answer, and a new conversation can be undone.
+
 **When a chat can't answer**, Yavar says why: a usage limit in the site's own words, a sign-in it wants, or a page that didn't open. From there you can ask again, show the chat, or let another AI take over the conversation. **■** stops the site's answer too and keeps what was written.
 
 **Private chats for Yavar's work** (on by default): these requests, walks and reviews run in a temporary chat, so they don't fill your chat history: `chatgpt.com/?temporary-chat=true`, Claude's incognito chat, or Gemini's *Temporary chat* button. Follow-ups continue in the same temporary chat. Save the answers you want to keep. Turn it off under *Settings → Everyday* to keep everything in your normal history.
@@ -173,7 +175,7 @@ npm run check     # manifest + referenced files + syntax
 npm run e2e       # browser journeys: Yavar in Chromium, real git repositories
 ```
 
-The journeys in `tests/e2e/` need `npm install` and `npx playwright install chromium` once (or `YAVAR_E2E_CHROME` pointing at a Chromium). `chat.e2e.mjs` runs Yavar's in-chat script against a page shaped like ChatGPT (`fakechat.mjs`); the others stand in for the chat, which refuses headless browsers. CI runs all three on every push and pull request.
+The journeys in `tests/e2e/` need `npm install` and `npx playwright install chromium` once (or `YAVAR_E2E_CHROME` pointing at a Chromium). `chat.e2e.mjs` runs Yavar's in-chat script against pages shaped like ChatGPT, Claude and Gemini (`fakechat.mjs`); the others stand in for the chat, which refuses headless browsers. CI runs all three on every push and pull request.
 
 - **Content scripts:** Browser DevTools → Console
 - **Background worker:** `chrome://extensions/` → "Inspect views: background page"

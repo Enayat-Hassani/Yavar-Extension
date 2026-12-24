@@ -641,8 +641,10 @@ class YavarSidePanel {
     this.updateModelPill();
     document.getElementById('thread-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      this.sendComposer();
+      if (this.threadBusy()) this.stopThread();   // the button is ■ now
+      else this.sendComposer();
     });
+    document.querySelector('#composer-next button').addEventListener('click', () => { this.setNext(false); this.threadInput.focus(); });
     this.threadInput?.addEventListener('keydown', (e) => {
       if (!e.isComposing && this.commandMenuKey(e)) return;
       if (this.composerTool && this.composerTool !== 'coach' && (e.key === 'Escape' || (e.key === 'Backspace' && !this.threadInput.value))) {
@@ -653,6 +655,13 @@ class YavarSidePanel {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         this.sendComposer();
+      } else if (e.key === 'Escape' && this.threadBusy()) {
+        e.preventDefault();
+        if (this._next) this.setNext(false); else this.stopThread();
+      } else if (e.key === 'ArrowUp' && !this.threadInput.value && !this.composerItems.length) {
+        // Empty box: the last question comes back to change and ask again
+        const edit = [...this.threadBody.querySelectorAll('.thread-q-edit')].pop();
+        if (edit) { e.preventDefault(); edit.click(); }
       }
     });
     this.threadInput?.addEventListener('input', () => {
@@ -782,7 +791,12 @@ class YavarSidePanel {
       this.stopThread();
       await new Promise(r => setTimeout(r, 0));   // let the stopped answer unwind
     }
-    this.threadBody.innerHTML = '';
+    this.setNext(false);
+    // Everything that makes the conversation, so it can come back
+    const heading = ['thread-title', 'thread-sub'].map(id => document.getElementById(id));
+    const old = this.threadTurns().length && { nodes: [...this.threadBody.childNodes], turns: this._turns, items: this.composerItems,
+      api: this._apiHistory, heading: heading.map(el => el.textContent) };
+    this.threadBody.replaceChildren();
     this.composerItems = [];
     this.composerTool = null;
     this._coach = null;
@@ -796,6 +810,18 @@ class YavarSidePanel {
     this.keepThread();
     this.renderHome();
     this.setView('app');
+    if (old) this.showNotification('New conversation', { undo: () => {
+      if (this.hasMessages()) { this.showNotification('A new conversation has begun, so the last one stays closed'); return; }
+      this.threadBody.replaceChildren(...old.nodes);
+      this._turns = old.turns;
+      this._apiHistory = old.api;
+      this.composerItems = [...old.items, ...this.composerItems];
+      heading.forEach((el, i) => { el.textContent = old.heading[i]; });
+      this._handoff = true;   // the chat behind it is a new one: it's told what was said
+      this.renderComposer();
+      this.keepThread();
+      this.threadBody.lastElementChild?.scrollIntoView({ block: 'end' });
+    } });
   }
 
   threadBusy() {
@@ -816,7 +842,7 @@ class YavarSidePanel {
     this.appView?.classList.toggle('is-busy', busy);
     const send = document.getElementById('thread-send');
     if (!send) return;
-    send.title = busy ? 'Stop waiting' : 'Send (Enter)';
+    send.title = busy ? 'Stop (Esc)' : 'Send (Enter)';
     send.setAttribute('aria-label', busy ? 'Stop' : 'Send');
     send.innerHTML = busy
       ? '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2" fill="currentColor"/></svg>'
@@ -834,7 +860,8 @@ class YavarSidePanel {
     this.setView('app');
   }
 
-  addThreadQuestion(label, items = []) {
+  // `typed`: what you wrote, when the question also holds an action's name
+  addThreadQuestion(label, items = [], typed = label) {
     this.threadBody.querySelectorAll('.answer-followups').forEach(el => el.remove());
     const q = document.createElement('div');
     q.className = 'thread-q';
@@ -846,7 +873,13 @@ class YavarSidePanel {
     edit.title = 'Edit and ask again';
     edit.setAttribute('aria-label', 'Edit and ask again');
     edit.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>';
-    edit.addEventListener('click', () => this.fillComposer(label));
+    edit.addEventListener('click', () => {
+      // With what was attached to it, so it's the same question again
+      const missing = items.filter(it => !this.composerItems.includes(it));
+      this.composerItems.push(...missing);
+      this.renderComposer();
+      this.fillComposer(typed);
+    });
     q.appendChild(edit);
     if (items.length) {
       const chips = document.createElement('div');
@@ -861,11 +894,11 @@ class YavarSidePanel {
   // Ask the chat and stream the answer into the Yavar view. `project`: the
   // question is on its files (`paths`, sent whole with it), so the answer may
   // ask for more of them
-  async askInThread({ title, sub = '', label, prompt, attachments = [], items = [], project = null, paths = [] }) {
+  async askInThread({ title, sub = '', label, typed = label, prompt, attachments = [], items = [], project = null, paths = [] }) {
     if (!this.appView) return null;
     if (this.threadBusy()) { this.showNotification('Wait for the current answer, or press ■ to stop it'); return null; }
     this.openThread({ title, sub });
-    this.addThreadQuestion(label, items);
+    this.addThreadQuestion(label, items, typed);
     this.setBusy(true);
     this._asking = label;   // kept, should the panel close before the answer
     this.keepThread();
@@ -882,6 +915,7 @@ class YavarSidePanel {
       this._asking = '';
       this.keepThread();
       document.getElementById('thread-private')?.classList.toggle('hidden', !this._chatIsTemp || this.answerWith === 'api');
+      setTimeout(() => this.sendNext());   // once whoever asked has its answer
     }
   }
 
@@ -967,7 +1001,7 @@ class YavarSidePanel {
     this.setView('app');
     const input = this.threadInput;
     if (!input) return;
-    input.value = input.value.trim() ? `${input.value.trim()}\n\n${text}` : text;
+    input.value = [input.value.trim(), text].filter(Boolean).join('\n\n');
     input.dispatchEvent(new Event('input'));
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);

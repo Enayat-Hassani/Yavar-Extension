@@ -1,6 +1,6 @@
-// A stand-in for chatgpt.com, served by the test browser itself, so Yavar's
+// Stand-ins for the chat sites, served by the test browser itself, so Yavar's
 // own script (src/ai-bridge.js) runs in the real frame against a page shaped
-// like the site. `chat.mode` says how the page behaves with the next message:
+// like each site. `chat.mode` says how the page behaves with the next message:
 //   ok      thinks for `chat.think` ms, then writes `chat.reply` in pieces
 //   quiet   the same, without a stop button Yavar recognises
 //   limit   shows a usage limit and writes nothing
@@ -10,12 +10,37 @@
 // `chat.got` holds the messages sent, `chat.stopped` how often the site's own
 // stop button was pressed.
 
-const PAGE = (mode) => `<!doctype html><title>Fake</title><body style="font:14px system-ui">
+// How each site marks its message box, its buttons and what was said. Kept
+// from what the sites are known to use: a real page can still differ.
+const SITES = {
+  'chatgpt.com': {
+    form: '<form data-chatgpt-composer><div id="prompt-textarea" contenteditable="true"></div><button type="button" data-testid="send-button" disabled>Send</button></form>',
+    user: '<div data-message-author-role="user"><p></p></div>',
+    assistant: '<div data-message-author-role="assistant"><div class="markdown"><p></p></div></div>',
+    stop: '<button data-testid="stop-button">x</button>'
+  },
+  'claude.ai': {
+    form: '<fieldset><div class="ProseMirror" contenteditable="true"></div><button type="button" aria-label="Send message" disabled>Send</button></fieldset>',
+    user: '<div data-testid="user-message"><p></p></div>',
+    assistant: '<div data-is-streaming="true"><div class="font-claude-response"><p></p></div></div>',
+    stop: '<button aria-label="Stop response">x</button>'
+  },
+  'gemini.google.com': {
+    form: '<div class="ql-editor" contenteditable="true"></div><button type="button" class="send-button" aria-label="Send message" disabled>Send</button>',
+    user: '<user-query><p></p></user-query>',
+    assistant: '<message-content><p></p></message-content>',
+    stop: '<button class="send-button stop" aria-label="Antwort stoppen">x</button>'
+  }
+};
+
+const PAGE = (mode, site) => `<!doctype html><title>Fake</title><body style="font:14px system-ui">
 <main id="log"></main>
-${mode === 'signin' ? '<a href="/auth/login">Log in</a>' : '<form data-chatgpt-composer><div id="prompt-textarea" contenteditable="true"></div><button type="button" data-testid="send-button" disabled>Send</button></form>'}
+${mode === 'signin' ? '<a href="/auth/login">Log in</a>' : site.form}
 <script>
-const log = document.getElementById('log'), box = document.getElementById('prompt-textarea'), send = document.querySelector('[data-testid="send-button"]');
-const say = (role, text) => { const d = document.createElement('div'); d.dataset.messageAuthorRole = role; d.innerHTML = '<div class="markdown"><p></p></div>'; d.querySelector('p').textContent = text; log.append(d); return d.querySelector('p'); };
+const site = ${JSON.stringify(site)};
+const log = document.getElementById('log'), box = document.querySelector('[contenteditable]'), send = document.querySelector('button');
+const make = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstChild; };
+const say = (role, text) => { const d = make(site[role]); d.querySelector('p').textContent = text; log.append(d); return d.querySelector('p'); };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let how = {};
 const ask = async () => how = await (await fetch('/yavar-test/mode')).json();
@@ -35,9 +60,7 @@ send?.addEventListener('click', async () => {
   if (how.mode === 'limit') { log.insertAdjacentHTML('beforeend', '<p>You\\'ve hit your limit. Please try again later.</p>'); return; }
   if (how.mode === 'error') { await sleep(500); log.insertAdjacentHTML('beforeend', '<p>Something went wrong (1060)</p>'); return; }
   let halted = false;
-  const stop = document.createElement('button');
-  stop.textContent = 'x';
-  if (how.mode !== 'quiet') stop.dataset.testid = 'stop-button';
+  const stop = how.mode === 'quiet' ? make('<button>x</button>') : make(site.stop);
   stop.onclick = () => { halted = true; stop.remove(); fetch('/yavar-test/stopped', { method: 'POST' }); };
   document.body.append(stop);
   for (let t = 0; t < how.think && !halted; t += 100) await sleep(100);
@@ -45,17 +68,18 @@ send?.addEventListener('click', async () => {
   const p = say('assistant', '');
   for (const word of how.reply.split(' ')) { if (halted) return; p.textContent += (p.textContent ? ' ' : '') + word; await sleep(150); }
   stop.remove();
+  p.closest('[data-is-streaming]')?.setAttribute('data-is-streaming', 'false');
 });
 </script>`;
 
 export async function fakeChat(ctx, start = {}) {
   const chat = { mode: 'ok', reply: 'It works like this.', think: 300, got: [], stopped: 0, ...start };
-  await ctx.route('https://chatgpt.com/**', async (route) => {
+  for (const [host, site] of Object.entries(SITES)) await ctx.route(`https://${host}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/yavar-test/mode') return route.fulfill({ json: { mode: chat.mode, reply: chat.reply, think: chat.think } });
     if (path === '/yavar-test/got') { chat.got.push(route.request().postData()); return route.fulfill({ body: '' }); }
     if (path === '/yavar-test/stopped') { chat.stopped++; return route.fulfill({ body: '' }); }
-    return route.fulfill({ contentType: 'text/html', body: PAGE(chat.mode) });
+    return route.fulfill({ contentType: 'text/html', body: PAGE(chat.mode, site) });
   });
   return chat;
 }

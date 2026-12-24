@@ -6,9 +6,14 @@ import assert from 'node:assert/strict';
 import { launch } from './harness.mjs';
 import { fakeChat } from './fakechat.mjs';
 
-const start = async (how) => {
+// `model`: the site to begin on. (Set before the panel opens: the test
+// browser can let a request through to the real site when a frame changes site.)
+const start = async (how, model = null) => {
   const b = await launch();
   const chat = await fakeChat(b.ctx, how);
+  if (model) await b.ctx.serviceWorkers()[0].evaluate((id) =>
+    // (Gemini's private chat needs a button the stand-in has not got)
+    chrome.storage.sync.set({ currentModelId: id, settings: { tempChats: id !== 'gemini' } }), model);
   return { b, chat, page: await b.open('sidepanel.html') };
 };
 const ask = (page, q) => page.evaluate((q) => { window.__ask = window.__panel.askInThread({ title: 'Yavar', label: q, prompt: q }); }, q);
@@ -105,3 +110,24 @@ test('a signed-out chat says so, and a message left unsent does not run into the
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });
+
+for (const id of ['claude', 'gemini']) {
+  test(`${id}: a question goes and its answer comes back, and Stop stops it`, async () => {
+    const { b, chat, page } = await start({ think: 2500 }, id);
+    try {
+      assert.equal(await page.evaluate(() => window.__panel.currentModelId), id);
+      await ask(page, 'one');
+      const r = await asked(page);
+      assert.deepEqual([r.status, r.body], ['', 'It works like this.']);
+      chat.reply = 'word '.repeat(200).trim();
+      await ask(page, 'two');
+      await page.waitForFunction(() => /word word/.test([...document.querySelectorAll('.answer-body')].pop()?.textContent || ''), null, { polling: 100 });
+      await page.evaluate(() => window.__panel.stopThread());
+      assert.equal((await asked(page)).status, 'Stopped');
+      for (let t = 0; t < 30 && !chat.stopped; t++) await page.waitForTimeout(100);
+      assert.equal(chat.stopped, 1);
+      assert.deepEqual(chat.got, ['one', 'two']);
+      assert.deepEqual(b.errors, []);
+    } finally { await b.close(); }
+  });
+}
