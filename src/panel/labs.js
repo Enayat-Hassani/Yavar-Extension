@@ -9,14 +9,14 @@ export class LabsPart {
   // wraps what you typed in the current step's prompt, then moves on
   async startCoach() {
     try {
-      const [{ text, title, url }, { about, prompts }] = await Promise.all([this.getActivePageText(60000), loadCoach()]);
+      const [{ text, title, url }, { about, prompts }] = await Promise.all([this.getActivePageText(60000, { plain: true }), loadCoach()]);
       this._coach = { i: 0, steps: coachSteps(prompts), about, title, url, page: text };
       this.composerTool = 'coach';
       this.renderComposer();
       this.setView('app');
       this.threadInput.focus();
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
     }
   }
 
@@ -51,7 +51,7 @@ export class LabsPart {
       this.showNotification('Adding to Morfia…');
       const [tab] = await this.getActiveTabs();
       const [{ text, title, url }, quote] = await Promise.all([
-        this.getActivePageText(110000),
+        this.getActivePageText(110000, { plain: true }),
         // The selection is optional: without it Morfia opens at the top
         chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => String(getSelection() || '') })
           .then(([r]) => r?.result || '').catch(() => '')
@@ -64,7 +64,7 @@ export class LabsPart {
       const added = await addToMorfia(file, { base, token: morfiaToken });
       this.showNotification(`${added.already ? 'Already in Morfia' : 'Added to Morfia'}: ${added.title}`);
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
     }
   }
 }

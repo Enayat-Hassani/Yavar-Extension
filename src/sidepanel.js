@@ -1,21 +1,27 @@
 // Side Panel - Main Logic (2026 Redesign)
 // Full viewport chat with bottom navigation and model management
+import { escapeHtml } from './utils/html.js';
 import { loadTemplates, expandTemplate, varsInTemplate } from './utils/templates.js';
 import { DEFAULT_MODELS, loadModels as loadStoredModels } from './utils/models.js';
 import { PROMPTS_KEY, loadEdits } from './utils/intents.js';
 import { icon } from './utils/icons.js';
 import { idbGet } from './utils/idb.js';
+import { folderId } from './utils/folders.js';
+import { hasSidePanel } from './utils/panel.js';
 import { loadApiConfig, buildRoute } from './utils/llm.js';
-import { parseGitHubUrl } from './utils/github.js';
+import { parseGitHubUrl, changeOf } from './utils/github.js';
 import { ChatPart } from './panel/chat.js';
 import { AnswersPart } from './panel/answers.js';
 import { RepoPart } from './panel/repo.js';
+import { AskPart } from './panel/ask.js';
 import { ContextPart } from './panel/context.js';
 import { SheetsPart } from './panel/sheets.js';
 import { WalkPart } from './panel/walk.js';
 import { JourneyPart } from './panel/journey.js';
 import { ReviewPart } from './panel/review.js';
 import { ComposerPart } from './panel/composer.js';
+import { ResumePart } from './panel/resume.js';
+import { FocusPart } from './panel/focus.js';
 import { TabPart } from './panel/tab.js';
 import { CapturePart } from './panel/capture.js';
 import { HistoryPart } from './panel/history.js';
@@ -23,8 +29,8 @@ import { NotesPart } from './panel/notes.js';
 import { LabsPart } from './panel/labs.js';
 
 // Session-storage keys other parts of the extension use to hand work to the panel
-const PENDING_KEYS = ['pendingAutoSubmit', 'pendingPromptLabel', 'lastSubmitTime', 'pendingText', 'pendingAction',
-  'pendingScreenshot', 'pendingScreenshotRect', 'pendingCapture', 'pendingSelection', 'readerNav'];
+const PENDING_KEYS = ['pendingAutoSubmit', 'pendingPromptLabel', 'lastSubmitTime', 'pendingAction',
+  'pendingScreenshot', 'pendingScreenshotRect', 'pendingCapture', 'pendingSelection', 'readerNav', 'pendingWindow'];
 
 class YavarSidePanel {
   constructor() {
@@ -60,14 +66,18 @@ class YavarSidePanel {
     try { chrome.runtime.connect({ name: 'yavar-panel' }); } catch (e) { /* ignore */ }
     this.cacheElements();
     this.setupThread();
+    const thread = this.savedThread();
     await this.loadModels();
     this.updateModelPill();
     this.bindEvents();
+    this.setupSheets();
+    this.setupTabKeys();
     this.loadCurrentAI();
     this.setupIframeMessageListener();
     this.setupStorageListener();
     this.loadPromptTemplates();
-    this.initCodeMirror();
+    this.restoreThread(await thread);
+    this.loadReadingNow();
     this.setupTabContext();
     this.drainPending();
     this.pruneWalks();
@@ -80,6 +90,7 @@ class YavarSidePanel {
     this.notificationBar = document.getElementById('notification-bar');
     this.notificationText = document.getElementById('notification-text');
     this.notificationDismiss = document.getElementById('notification-dismiss');
+    this.notificationUndo = document.getElementById('notification-undo');
 
     // Notes panel
     this.notesPanel = document.getElementById('notes-panel');
@@ -119,7 +130,12 @@ class YavarSidePanel {
       this.answerWith = settings?.answerWith === 'api' ? 'api' : 'chat';
       this._coachOn = !!settings?.ieltsCoach;
       loadEdits().then(r => { this._promptEdits = r; }).catch(() => {});
-      idbGet('reviewFolder').then(h => { if (h) { this._reviewFolder = h; this.renderHome(); } }).catch(() => {});
+      idbGet('reviewFolder').then(async h => {
+        if (!h) return;
+        this._reviewName = await folderId(h);
+        this._reviewFolder = h;
+        this.renderHome();
+      }).catch(() => {});
       this._morfiaOn = !!settings?.morfia;
       if (wanted && this.models.some(m => m.id === wanted)) {
         this.currentModelId = wanted;
@@ -171,17 +187,26 @@ class YavarSidePanel {
       e.stopPropagation();   // the document handler would close a lens picker this opens
       if (item.disabled) return;
       if (this.toolMenu.dataset.kind === 'command' && this._cmd) { this.pickCommand(item.dataset.tool); return; }
-      this.toolMenu.classList.add('hidden');
+      this.closeToolMenu({ refocus: true });   // what it runs may move the focus on
       this.runTool(item.dataset.tool);
     });
     this.toolMenu?.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.toolMenu.classList.add('hidden');
+      if (e.key === 'Escape') this.closeToolMenu({ refocus: true });
+      else if (e.key === 'Tab') this.closeToolMenu();
+      else this.menuKey(this.toolMenu, e);
     });
 
     this.walkPanel = document.getElementById('walk-panel');
     this.walkBody = document.getElementById('walk-body');
+    document.getElementById('walk-tabs').addEventListener('click', (e) => {
+      const side = e.target.closest('[data-project]')?.dataset.project;
+      if (side) this.showProject(side);
+    });
     document.getElementById('walk-close')?.addEventListener('click', () => this.walkPanel.classList.add('hidden'));
     this.walkPanel?.addEventListener('keydown', (e) => {
+      // The dock's open ⋯ menu takes the arrows first
+      const extra = this.walkBody.querySelector('.wk-extra:not([hidden])');
+      if (extra && this.menuKey(extra, e)) return;
       // ← → (or k j) step through the walk, unless you're typing; [ ] a
       // change's files; ↓ ↑ read on into the next change once the sheet is
       // scrolled to its end (or back at its top), and scroll it until then
@@ -235,11 +260,12 @@ class YavarSidePanel {
 
     // Close popovers when clicking outside
     document.addEventListener('click', (e) => {
-      if (!this.toolMenu?.contains(e.target)) this.toolMenu?.classList.add('hidden');
+      if (!this.toolMenu?.contains(e.target)) this.closeToolMenu();
     });
 
     // Notification dismiss
     this.notificationDismiss.addEventListener('click', () => this.hideNotification());
+    this.notificationUndo.addEventListener('click', () => { this.hideNotification(); this._undo?.(); this._undo = null; });
 
     // Notes panel buttons
     this.btnClearNotes.addEventListener('click', () => this.handleClearNotesClick());
@@ -267,6 +293,11 @@ class YavarSidePanel {
     this.btnExportHistory.addEventListener('click', () => this.exportHistory());
     this.historySearch.addEventListener('input', () => this.renderHistory());
     this.historyList.addEventListener('click', (e) => this.handleHistoryListClick(e));
+    // "Add a GitHub token" and the like, in any message
+    document.addEventListener('click', (e) => {
+      const page = e.target.closest('[data-settings]')?.dataset.settings;
+      if (page) this.openSettings(page);
+    });
 
     // Iframe load handling
     this.aiFrame.addEventListener('load', () => this.handleFrameLoad());
@@ -278,6 +309,8 @@ class YavarSidePanel {
       clearTimeout(scrolling);
       scrolling = setTimeout(() => document.documentElement.classList.remove('is-scrolling'), 150);
     }, { capture: true, passive: true });
+    // …until the pointer moves: then you're aiming, and a click right after must land
+    document.addEventListener('pointermove', () => document.documentElement.classList.remove('is-scrolling'), { capture: true, passive: true });
 
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
@@ -304,13 +337,23 @@ class YavarSidePanel {
   // (free models first, then paid) instead of the chat site
   async useApi() {
     if (!buildRoute(await loadApiConfig()).length) {
-      this.showNotification('Add an OpenRouter key or a local gateway in Settings → Model APIs first');
-      chrome.runtime.openOptionsPage();
+      this.showNotification('Add an OpenRouter key or a local gateway first');
+      this.openSettings('models');
       return;
     }
     const changed = this.answerWith !== 'api';
     await this.setAnswerWith('api');
     if (changed) this.noteSwitch('API');
+  }
+
+  // Settings, at the page a message or a menu is about; its tab is reused
+  async openSettings(page = 'general') {
+    const base = chrome.runtime.getURL('options.html');
+    const open = (await chrome.tabs.query({}).catch(() => [])).find(t => t.url?.startsWith(base));
+    const url = `${base}#${page}`;
+    if (!open) return chrome.tabs.create({ url });
+    await chrome.tabs.update(open.id, { url, active: true });
+    chrome.windows.update(open.windowId, { focused: true });
   }
 
   async setAnswerWith(v) {
@@ -353,9 +396,12 @@ class YavarSidePanel {
   }
 
   handleFrameLoad() {
-    // In case the bridge announced itself before we were listening
+    // A new page is in the frame, whoever moved it there: it has to say it's
+    // ready (again). Also in case it did before we were listening.
+    this._bridgeReady = false;
     try { this.aiFrame.contentWindow.postMessage({ action: 'BRIDGE_PING' }, '*'); } catch (e) { /* ignore */ }
 
+    this._frameLoadedAt = Date.now();
     setTimeout(() => {
       this.loadingState.classList.add('hidden');
     }, 500);
@@ -373,9 +419,10 @@ class YavarSidePanel {
     }
   }
 
-  // A model's mark: its initial in a small tile, the same in the pill and menu
+  // A model's mark: its first two letters (ChatGPT and Claude share an initial) in a small tile, the same in the pill and menu
   modelMark(m) {
-    return `<span class="model-mark" data-model="${this.escapeHtml(m.id)}">${this.escapeHtml((m.name || '?').trim().charAt(0).toUpperCase())}</span>`;
+    const name = (m.name || '?').trim();
+    return `<span class="model-mark" data-model="${this.escapeHtml(m.id)}">${this.escapeHtml(name.charAt(0).toUpperCase() + name.charAt(1).toLowerCase())}</span>`;
   }
 
   // The header pill shows the current model; the composer is addressed to it
@@ -385,7 +432,7 @@ class YavarSidePanel {
     const name = document.getElementById('app-model-name');
     if (icon) icon.innerHTML = m ? this.modelMark(m) : '';
     if (name) name.textContent = m?.name || 'Choose a model';
-    if (this.threadInput && !this.composerItems?.length && !this.composerTool) this.threadInput.placeholder = `Message ${m?.name || 'the AI'} · / for commands`;
+    if (this.threadInput && !this.composerItems?.length && !this.composerTool) this.threadInput.placeholder = `Ask ${m?.name || 'the AI'}, or type /`;
   }
 
   // Menus in the Yavar view: + (add to the message), its prompt templates, and ⋯
@@ -399,9 +446,16 @@ class YavarSidePanel {
         { id: 'pick_repo', icon: icon('book'), name: 'Files from this repository', desc: repo || 'Open a GitHub repository in your tab', disabled: !gh },
         { id: 'pick_local', icon: icon('folder'), name: 'Files from a folder', desc: 'A project on this computer' },
         { id: 'attach_page', icon: icon(video ? 'video' : 'file'), name: video ? "This video's transcript" : 'This page', desc: usable ? (video ? 'The captions of the video in your tab' : 'The text of the page in your tab') : 'Open a web page in your tab', disabled: !usable },
+        { id: 'choose_tab', icon: icon('layers'), name: 'Another open tab', desc: 'Add several pages to compare them' },
         { id: 'screenshot_attach', icon: icon('shot'), name: 'Screenshot', desc: usable ? 'Select an area of the page' : 'Open a web page in your tab', disabled: !usable },
         { id: 'prompts', icon: icon('sparkle'), name: 'Use a prompt', desc: 'Wrap your message in one of your templates' }
       ];
+    }
+    if (kind === 'tabs') {
+      return (this._openTabs || []).map(t => {
+        const host = new URL(t.url).hostname.replace(/^www\./, '');
+        return { id: `tab:${t.id}`, icon: icon('file'), name: t.title || host, desc: t.discarded ? `${host} · asleep, open it first` : host, disabled: !!t.discarded };
+      });
     }
     if (kind === 'prompts') {
       // A template that is only {{selection}} would leave your message as it is
@@ -419,18 +473,26 @@ class YavarSidePanel {
         { id: 'manage_models', icon: '<span class="model-mark is-plain">⋯</span>', name: 'Models and APIs', divider: true }
       ];
     }
-    // On a GitHub repo the repo's actions stay here once the start page is gone
+    // What the start page offers for the tab stays here once a conversation has replaced it
     const file = gh?.kind === 'blob' && gh.rest.length > 1 ? gh.rest[gh.rest.length - 1] : '';
     // (Asking about chosen files lives in the + menu: "Files from this repository".)
-    const repoItems = gh ? [
+    const { usable: onPage, video: onVideo } = this._tabCtx || {};
+    const repoItems = !gh ? (onPage
+      ? [{ id: 'summarize_page', icon: icon(onVideo ? 'video' : 'lines'), name: onVideo ? 'Summarize this video' : 'Summarize this page', desc: 'The main point and key details' }] : [])
+    : [
+      ...(changeOf(gh) ? [{ id: 'walk_diff', icon: icon('diff'), name: changeOf(gh).read, desc: 'Part by part, beside the code' }] : []),
+      ...(gh.kind === 'issue' ? [{ id: 'find_issue', icon: icon('search'), name: `Find issue #${gh.number} in the code`, desc: 'What it asks for, and where to change it' }] : []),
       ...(file ? [{ id: 'walk_file', icon: icon('lines'), name: `Read ${file}`, desc: 'Block by block, beside the code' }] : []),
+      { id: 'ask_repo', icon: icon('search'), name: 'Ask this repository', desc: 'Yavar finds the files that answer you' },
       { id: 'explain_repo', icon: icon('compass'), name: 'Read this repository', desc: this._tabCtx.journey || 'The big picture, then file by file' },
       { id: 'changes', icon: icon('commit'), name: 'Changes', desc: 'Recent commits, part by part' }
-    ] : [];
+    ];
+    if (!gh && this.repoTree?.source === 'local') {
+      repoItems.push({ id: 'ask_repo', icon: icon('search'), name: `Ask ${this.repoDisplayName()}`, desc: 'Yavar finds the files that answer you' });
+    }
     return [
       ...repoItems,
-      { id: 'read_folder', icon: icon('folder'), name: 'Read a project folder', desc: 'A project on this computer', divider: repoItems.length > 0 },
-      { id: 'review_changes', icon: icon('diff'), name: 'Changes in a folder', desc: 'Your work and recent commits' },
+      { id: 'read_folder', icon: icon('folder'), name: 'Open a project folder', desc: 'Read it, or go over your changes', divider: repoItems.length > 0 },
       { id: 'library', icon: icon('bookmark'), name: 'Library', desc: 'Your saved answers and notes', divider: true },
       ...(this._morfiaOn && this._tabCtx?.usable && !this._tabCtx.video
         ? [{ id: 'save_morfia', icon: icon('forward'), name: 'Add to Morfia', desc: 'Add this article to your Morfia library' }] : []),
@@ -451,16 +513,19 @@ class YavarSidePanel {
       `</button>`).join('');
   }
 
-  toggleToolMenu(kind, anchor, fromKeyboard = false) {
+  toggleToolMenu(kind, anchor) {
     const menu = this.toolMenu;
     if (!menu) return;
     if (!menu.classList.contains('hidden') && menu.dataset.kind === kind) {
-      menu.classList.add('hidden');
+      this.closeToolMenu({ refocus: true });
       return;
     }
+    this._menuAnchor?.setAttribute('aria-expanded', 'false');
+    this._menuAnchor = anchor;
+    anchor.setAttribute('aria-expanded', 'true');
     this._cmd = null;
     menu.dataset.kind = kind;
-    const title = { add: 'Add to message', prompts: 'Use a prompt', more: '', models: '' }[kind];
+    const title = { add: 'Add to message', prompts: 'Use a prompt', tabs: 'Add an open tab', more: '', models: '' }[kind];
     const head = document.getElementById('tool-menu-title');
     head.textContent = title;
     head.hidden = !title;
@@ -483,13 +548,19 @@ class YavarSidePanel {
       menu.style.left = Math.max(8, r.left) + 'px';
       menu.style.top = Math.max(8, r.top - menu.offsetHeight - 8) + 'px';
     }
-    if (fromKeyboard) menu.querySelector('button:not([disabled])')?.focus();
+    menu.querySelector('button:not([disabled])')?.focus({ preventScroll: true });   // the arrow keys go on from here
   }
 
   // One place for every action: the start page, the menus, the context menu
   // and shortcuts (queued as pendingAction) all come through here
   runTool(id) {
+    if (id.startsWith('resume:')) { this.resumeReading(id.slice(7)); return; }
     if (id.startsWith('tpl:')) { this.applyTemplate(id.slice(4)); return; }
+    if (id.startsWith('tab:')) {
+      const tab = this._openTabs?.find(t => t.id === Number(id.slice(4)));
+      if (tab) this.attachActivePage(tab);
+      return;
+    }
     if (id.startsWith('model:')) {
       // From API back to the chat site already open: still a switch for the conversation
       const sameSite = this.answerWith === 'api' && id.slice(6) === this.currentModelId;
@@ -503,19 +574,22 @@ class YavarSidePanel {
       changes: () => this.openChanges(),
       add_page: () => this.attachActivePage(),
       attach_page: () => this.attachActivePage(),
+      choose_tab: () => this.chooseTab(),
       attach_file: () => this.quickAddActiveFile('add'),
       summarize_page: () => this.summarizeActivePage(),
       walk_file: () => this.walkActiveFile(),
       walk_diff: () => this.walkActiveDiff(),
+      ask_repo: () => this.startAskRepo(),
+      find_issue: () => this.findIssue(),
       explain_repo: () => this.openJourney(),
       read_folder: () => this.openJourney({ folder: true }),
-      review_changes: () => this.startReview(),
       review_last: () => this.reviewLast(),
       library: () => this.openLibrary(),
       history: () => this.openLibrary('answers'),
       notes: () => this.toggleNotes(),
-      settings: () => chrome.runtime.openOptionsPage(),
-      manage_models: () => chrome.runtime.openOptionsPage(),
+      settings: () => this.openSettings(),
+      manage_models: () => this.openSettings('models'),
+      first_done: () => this.firstRunDone(),
       new: () => this.newConversation(),
       chat: () => this.setView('chat'),
       pick_repo: () => this.openPicker('repo'),
@@ -545,12 +619,8 @@ class YavarSidePanel {
     return false;
   }
 
-  escapeHtml(s) {
-    return (s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+  escapeHtml(text) {
+    return escapeHtml(text);
   }
 
   // The main screen. Conversations run in the chat behind it (a private one
@@ -568,11 +638,11 @@ class YavarSidePanel {
     document.getElementById('app-new')?.addEventListener('click', () => this.newConversation());
     document.getElementById('app-model')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleToolMenu('models', e.currentTarget, e.detail === 0);
+      this.toggleToolMenu('models', e.currentTarget);
     });
     document.getElementById('app-more')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleToolMenu('more', e.currentTarget, e.detail === 0);
+      this.toggleToolMenu('more', e.currentTarget);
     });
     this.setupPicker();
     // "↓ Latest" when you've scrolled up away from the newest message
@@ -593,11 +663,13 @@ class YavarSidePanel {
     this.updateModelPill();
     document.getElementById('thread-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      this.sendComposer();
+      if (this.threadBusy()) this.stopThread();   // the button is ■ now
+      else this.sendComposer();
     });
+    document.querySelector('#composer-next button').addEventListener('click', () => { this.setNext(false); this.threadInput.focus(); });
     this.threadInput?.addEventListener('keydown', (e) => {
       if (!e.isComposing && this.commandMenuKey(e)) return;
-      if (this.composerTool && this.composerTool !== 'coach' && (e.key === 'Escape' || (e.key === 'Backspace' && !this.threadInput.value))) {
+      if (this.composerTool && this.composerTool !== 'coach' && ((e.key === 'Escape' && !this.threadBusy()) || (e.key === 'Backspace' && !this.threadInput.value))) {
         e.preventDefault();
         this.clearComposerTool();
         return;
@@ -605,6 +677,13 @@ class YavarSidePanel {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         this.sendComposer();
+      } else if (e.key === 'Escape' && this.threadBusy()) {
+        e.preventDefault();
+        if (this._next) this.setNext(false); else this.stopThread();
+      } else if (e.key === 'ArrowUp' && !this.threadInput.value && !this.composerItems.length) {
+        // Empty box: the last question comes back to change and ask again
+        const edit = [...this.threadBody.querySelectorAll('.thread-q-edit')].pop();
+        if (edit) { e.preventDefault(); edit.click(); }
       }
     });
     this.threadInput?.addEventListener('input', () => {
@@ -636,7 +715,7 @@ class YavarSidePanel {
     });
     document.getElementById('composer-add')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.toggleToolMenu('add', e.currentTarget, e.detail === 0);
+      this.toggleToolMenu('add', e.currentTarget);
     });
     document.getElementById('composer-items')?.addEventListener('click', (e) => {
       if (e.target.closest('[data-clear-tool]')) { this.clearComposerTool(); this.threadInput.focus(); return; }
@@ -662,7 +741,7 @@ class YavarSidePanel {
     this.appView?.classList.toggle('hidden', view !== 'app');
     document.getElementById('chat-bar')?.classList.toggle('hidden', view !== 'chat');
     if (view !== 'app') this.closePicker();
-    if (view === 'app') setTimeout(() => this.threadInput?.focus({ preventScroll: true }), 0);
+    if (view === 'app') setTimeout(() => { if (this.picker?.classList.contains('hidden') !== false) this.threadInput?.focus({ preventScroll: true }); }, 0);
   }
 
   hasMessages() {
@@ -683,9 +762,10 @@ class YavarSidePanel {
       const file = gh.kind === 'blob' && gh.rest.length > 1 ? gh.rest[gh.rest.length - 1] : '';
       hero = { kicker: 'GitHub repository', title: `${gh.owner}/${gh.repo}` };
       ctx = `<div class="home-group">` +
-        (gh.kind === 'pull' || gh.kind === 'commit'
-          ? row('walk_diff', icon('diff'), gh.kind === 'pull' ? `Read pull request #${gh.number}` : 'Read this commit', 'Part by part, beside the code') : '') +
+        (changeOf(gh) ? row('walk_diff', icon('diff'), changeOf(gh).read, 'Part by part, beside the code') : '') +
+        (gh.kind === 'issue' ? row('find_issue', icon('search'), `Find issue #${gh.number} in the code`, 'What it asks for, and where to change it') : '') +
         (file ? row('walk_file', icon('lines'), `Read ${file}`, 'Block by block, beside the code') : '') +
+        row('ask_repo', icon('search'), 'Ask this repository', 'Type a question; Yavar finds the files that answer it') +
         row('explain_repo', icon('compass'), 'Read this repository', this._tabCtx.journey || 'The big picture first, then file by file') +
         row('changes', icon('commit'), 'Changes', 'Recent commits, part by part') +
         `</div>`;
@@ -702,18 +782,27 @@ class YavarSidePanel {
     } else {
       hero = { kicker: 'Yavar', title: 'Ask anything' };
       ctx = `<div class="home-group">` +
-        row('read_folder', icon('folder'), 'Read a project folder', 'The big picture first, then file by file') +
-        row('review_changes', icon('diff'), 'Changes in a project folder', 'Your work before you commit or push, and recent commits') +
+        row('read_folder', icon('folder'), 'Open a project folder', 'Read it from the big picture down, or go over your changes') +
         `</div>`;
     }
     // The project reviewed last, whatever the tab shows
     const review = this._reviewFolder
-      ? `<div class="home-group">${row('review_last', icon('diff'), `Changes · ${this._reviewFolder.name}`, 'Your work and recent commits, line by line')}</div>` : '';
-    if (review) ctx = ctx.replace(row('review_changes', icon('diff'), 'Changes in a project folder', 'Your work before you commit or push, and recent commits'), '');
+      ? `<div class="home-group">${row('review_last', icon('diff'), `Changes · ${this._reviewName || this._reviewFolder.name}`, 'Your work and recent commits, line by line')}</div>` : '';
+    // Files and changes left partway, whichever tab you're on
+    const reading = (this._readingNow || []).slice(0, 3);
+    const resume = reading.length
+      ? `<div><div class="home-label">Continue reading</div><div class="home-group">` + reading.map(r =>
+          row(`resume:${r.id}`, icon(r.change ? 'diff' : 'lines'), r.name, `${r.where} · ${r.at}`)).join('') + `</div></div>` : '';
+    const model = this.getCurrentModel()?.name || 'your AI';
+    const first = this._firstRun
+      ? `<section class="home-first" aria-label="Before your first question"><p><strong>Yavar asks through ${this.escapeHtml(model)}.</strong> ` +
+          `Sign in there once and you're set. No API key needed.</p>` +
+        `<div><button type="button" class="files-send jr-primary" data-home="chat">Open ${this.escapeHtml(model)}</button>` +
+        `<button type="button" class="files-link-btn" data-home="first_done">I'm signed in</button></div></section>` : '';
     this.threadBody.innerHTML =
-      `<div class="home">` +
+      `<div class="home">` + first +
         `<div class="home-hero"><span class="home-kicker">${this.escapeHtml(hero.kicker)}</span><h2>${this.escapeHtml(hero.title)}</h2></div>` +
-        ctx + review +
+        ctx + resume + review +
       `</div>`;
     document.getElementById('thread-title').textContent = '';
     document.getElementById('thread-sub').textContent = '';
@@ -725,7 +814,12 @@ class YavarSidePanel {
       this.stopThread();
       await new Promise(r => setTimeout(r, 0));   // let the stopped answer unwind
     }
-    this.threadBody.innerHTML = '';
+    this.setNext(false);
+    // Everything that makes the conversation, so it can come back
+    const heading = ['thread-title', 'thread-sub'].map(id => document.getElementById(id));
+    const old = this.threadTurns().length && { nodes: [...this.threadBody.childNodes], turns: this._turns, items: this.composerItems,
+      api: this._apiHistory, heading: heading.map(el => el.textContent) };
+    this.threadBody.replaceChildren();
     this.composerItems = [];
     this.composerTool = null;
     this._coach = null;
@@ -736,8 +830,21 @@ class YavarSidePanel {
     this._apiHistory = [];
     this._turns = [];
     this._handoff = false;
+    this.keepThread();
     this.renderHome();
     this.setView('app');
+    if (old) this.showNotification('New conversation', { undo: () => {
+      if (this.hasMessages()) { this.showNotification('A new conversation has begun, so the last one stays closed'); return; }
+      this.threadBody.replaceChildren(...old.nodes);
+      this._turns = old.turns;
+      this._apiHistory = old.api;
+      this.composerItems = [...old.items, ...this.composerItems];
+      heading.forEach((el, i) => { el.textContent = old.heading[i]; });
+      this._handoff = true;   // the chat behind it is a new one: it's told what was said
+      this.renderComposer();
+      this.keepThread();
+      this.threadBody.lastElementChild?.scrollIntoView({ block: 'end' });
+    } });
   }
 
   threadBusy() {
@@ -747,16 +854,18 @@ class YavarSidePanel {
   // Stop waiting for the answer (the chat may still finish it; "Open chat" shows it)
   stopThread() {
     if (!this.threadBusy()) return;
+    this._askStop?.press();
+    if (!this._bridgeReady) this._chatQueue = [];   // not sent yet, and now it won't be
     if (this._apiAbort) { this._apiAbort.abort(); return; }
     this.postToChat({ action: 'STOP_WATCH' });
-    this.cancelChatRequests('stopped');
+    this.cancelChatRequests('stopped', 'stopped');
   }
 
   setBusy(busy) {
     this.appView?.classList.toggle('is-busy', busy);
     const send = document.getElementById('thread-send');
     if (!send) return;
-    send.title = busy ? 'Stop waiting' : 'Send (Enter)';
+    send.title = busy ? 'Stop (Esc)' : 'Send (Enter)';
     send.setAttribute('aria-label', busy ? 'Stop' : 'Send');
     send.innerHTML = busy
       ? '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2" fill="currentColor"/></svg>'
@@ -774,7 +883,8 @@ class YavarSidePanel {
     this.setView('app');
   }
 
-  addThreadQuestion(label, items = []) {
+  // `typed`: what you wrote, when the question also holds an action's name
+  addThreadQuestion(label, items = [], typed = label) {
     this.threadBody.querySelectorAll('.answer-followups').forEach(el => el.remove());
     const q = document.createElement('div');
     q.className = 'thread-q';
@@ -786,43 +896,100 @@ class YavarSidePanel {
     edit.title = 'Edit and ask again';
     edit.setAttribute('aria-label', 'Edit and ask again');
     edit.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>';
-    edit.addEventListener('click', () => this.fillComposer(label));
+    edit.addEventListener('click', () => {
+      // With what was attached to it, so it's the same question again
+      const missing = items.filter(it => !this.composerItems.includes(it));
+      this.composerItems.push(...missing);
+      this.renderComposer();
+      this.fillComposer(typed);
+    });
     q.appendChild(edit);
     if (items.length) {
       const chips = document.createElement('div');
       chips.className = 'thread-q-items';
-      chips.textContent = items.map(i => '📎 ' + i.label).join('   ');
+      chips.innerHTML = items.map(i => `<span>${icon('clip', 12)}${this.escapeHtml(i.label)}</span>`).join('');
       q.prepend(chips);
     }
     this.threadBody.appendChild(q);
     q.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
-  // Ask the chat and stream the answer into the Yavar view
-  async askInThread({ title, sub = '', label, prompt, attachments = [], items = [], project = null }) {
+  // Ask the chat and stream the answer into the Yavar view. `project`: the
+  // question is on its files (`paths`, sent whole with it), so the answer may
+  // ask for more of them. `prepare(status)`: work before the question can go
+  // (finding its files), giving { prompt, attachments, paths, done }
+  async askInThread({ title, sub = '', label, typed = label, prompt, attachments = [], items = [], project = null, paths = [], prepare = null }) {
     if (!this.appView) return null;
     if (this.threadBusy()) { this.showNotification('Wait for the current answer, or press ■ to stop it'); return null; }
     this.openThread({ title, sub });
-    this.addThreadQuestion(label, items);
+    const args = arguments[0];
+    this.addThreadQuestion(label, items, typed);
+    const asked = this.threadBody.lastElementChild;
     this.setBusy(true);
+    this._asking = label;   // kept, should the panel close before the answer
+    this.keepThread();
     try {
       const name = this.answerWith === 'api' ? 'API' : this.getCurrentModel()?.name || 'Answer';
+      let done = null;
+      if (prepare) {
+        this.armStop();
+        const status = this.workStatus(this.threadBody, 'Getting ready…');
+        try {
+          ({ prompt, attachments = [], paths = [], done } = await prepare(status));
+        } catch (e) {
+          const card = this.answerCard(this.threadBody, { title: name, collapsible: false, openInChat: false, onRetry: () => {
+            if (this.threadBusy()) return;
+            while (asked.nextSibling) asked.nextSibling.remove();
+            asked.remove();
+            this.askInThread(args);
+          } });
+          card.fail(e.message, e.kind);
+          return null;
+        } finally {
+          status.done();
+        }
+      }
       const text = await this.showAnswerIn(this.threadBody, name, prompt, { attachments, collapsible: false, saveAs: { prompt: label } });
-      // A file pack's answer may ask for more of the project's files
-      return project ? await this.answerWithFiles(this.threadBody, name, text, project) : text;
+      if (text) done?.();
+      // The files go to the chat that asked; an API answer has no such chat
+      const chat = this._chatSession;
+      if (!text || !project || !chat || this.answerWith === 'api') return text;
+      paths.forEach(p => chat.files.add(p));
+      return await this.answerWithFiles(this.threadBody, name, text, project, chat);
     } finally {
       this.setBusy(false);
+      this._asking = '';
+      this.keepThread();
       document.getElementById('thread-private')?.classList.toggle('hidden', !this._chatIsTemp || this.answerWith === 'api');
+      setTimeout(() => this.sendNext());   // once whoever asked has its answer
     }
   }
 
-  showNotification(text) {
+  // `undo`: a button that takes back what the message says was done
+  showNotification(text, { undo = null, problem = false } = {}) {
     this.notificationText.textContent = text;
+    this.notificationBar.classList.toggle('is-problem', problem);
     this.notificationBar.classList.remove('hidden');
+    this.placeNotification();
+    this.notificationUndo.hidden = !undo;
+    this._undo = undo;
 
     // Restart the timer so a newer message isn't hidden by an older one's timeout
     clearTimeout(this._notificationTimer);
-    this._notificationTimer = setTimeout(() => this.hideNotification(), 4000);
+    this._notificationTimer = setTimeout(() => this.hideNotification(), undo ? 10000 : problem ? 7000 : 4000);
+  }
+
+  // Above the message box or a sheet's dock, so it covers neither them nor
+  // the header; placed again when a sheet opens or closes (setupSheets)
+  placeNotification() {
+    const under = [...document.querySelectorAll('.sheet:not(.hidden)')].at(-1)?.querySelector('.wk-dock')
+      || (document.querySelector('.sheet:not(.hidden)') || this._view !== 'app' ? null : document.querySelector('.composer'));
+    this.notificationBar.style.bottom = `${(under?.offsetHeight || 0) + 14}px`;
+  }
+
+  // Something didn't work: marked, and up longer
+  showProblem(text) {
+    this.showNotification(text.charAt(0).toUpperCase() + text.slice(1), { problem: true });
   }
 
   hideNotification() {
@@ -863,8 +1030,8 @@ class YavarSidePanel {
   // Buttons inside the chat page (bridge → panel)
   async handleInChatAction(data) {
     if (data.action === 'YAVAR_TO_NOTES') {
-      this.appendToNotes({ ts: Date.now(), platform: this.getCurrentModel()?.name || data.platform || 'AI', prompt: data.prompt || '', answer: data.text || '' });
-      this.showNotification('📝 Added to notes');
+      const added = await this.appendToNotes({ ts: Date.now(), platform: this.getCurrentModel()?.name || data.platform || 'AI', prompt: data.prompt || '', answer: data.text || '' });
+      if (added) this.showNotification('📝 Added to notes');
     } else if (data.action === 'YAVAR_COPY') {
       try { await navigator.clipboard.writeText(data.text || ''); } catch (e) { /* ignore */ }
     }
@@ -876,17 +1043,11 @@ class YavarSidePanel {
     this.runTool(action);
   }
 
-  // Text sent from the context menu ("Send selection", "Explain code"): into
-  // the message box, so you can add a question before sending
-  handlePendingText(text) {
-    this.fillComposer(text);
-  }
-
   fillComposer(text) {
     this.setView('app');
     const input = this.threadInput;
     if (!input) return;
-    input.value = input.value.trim() ? `${input.value.trim()}\n\n${text}` : text;
+    input.value = [input.value.trim(), text].filter(Boolean).join('\n\n');
     input.dispatchEvent(new Event('input'));
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
@@ -910,6 +1071,8 @@ class YavarSidePanel {
       if (areaName === 'local' && changes.yavarHistory && this._history) {
         this._history = changes.yavarHistory.newValue || [];
       }
+      if (areaName === 'local') this.onNotesChanged(changes);
+      if (areaName === 'local' && (changes.readingNow || changes.firstRun)) this.loadReadingNow();
       if (areaName !== 'session') return;
 
       if (changes.fileEdited?.newValue) this.onFileEdited(changes.fileEdited.newValue);
@@ -920,7 +1083,8 @@ class YavarSidePanel {
   // Items handed over through chrome.storage.session (floating-menu prompt,
   // context-menu text, queued actions, screenshots). One serialized drain
   // reads and removes them, so however many signals arrive (panel open,
-  // storage changes), each item is handled exactly once.
+  // storage changes), each item is handled exactly once. With a panel open in
+  // several windows, the one in the window the item came from takes it.
   drainPending() {
     this._drain = (this._drain || Promise.resolve())
       .then(() => this.drainPendingOnce())
@@ -928,16 +1092,29 @@ class YavarSidePanel {
     return this._drain;
   }
 
+  // Without a side panel API there is one Yavar, in a window (or sidebar) of
+  // its own, which takes everything
+  async isForThisWindow(windowId) {
+    if (windowId == null || !hasSidePanel()) return true;
+    try { return (await chrome.windows.getCurrent()).id === windowId; } catch (e) { return true; }
+  }
+
   async drainPendingOnce() {
-    const r = await chrome.storage.session.get(PENDING_KEYS);
-    const present = PENDING_KEYS.filter(k => r[k] !== undefined);
-    if (!present.length) return;
-    await chrome.storage.session.remove(present);
+    // Read and removed under a lock all Yavar pages share, so no two panels take the same item
+    const r = await navigator.locks.request('yavar-pending', async () => {
+      const found = await chrome.storage.session.get(PENDING_KEYS);
+      const present = PENDING_KEYS.filter(k => found[k] !== undefined);
+      if (!present.length || !(await this.isForThisWindow(found.pendingWindow))) return null;
+      await chrome.storage.session.remove(present);
+      return found;
+    });
+    if (!r) return;
 
     if (r.pendingAction) this.runPendingAction(r.pendingAction);
     // The reader's ‹ › or its sign by the highlight (it opened this panel if it was closed)
     if (r.readerNav && Date.now() - r.readerNav.ts < 60000) this.followReader(r.readerNav);
-    if (r.pendingText) this.handlePendingText(r.pendingText);
+    // These land in the conversation or its message box: nothing may cover them
+    if (r.pendingSelection?.text || r.pendingScreenshot || r.pendingAutoSubmit) document.querySelectorAll('.sheet').forEach(el => el.classList.add('hidden'));
     if (r.pendingSelection?.text) this.attachSelection(r.pendingSelection);
     if (r.pendingScreenshot) this.attachScreenshot(r.pendingScreenshot, r.pendingScreenshotRect, r.pendingCapture);
     // Floating-menu prompts older than 2 minutes are stale (panel closed meanwhile)
@@ -949,9 +1126,10 @@ class YavarSidePanel {
   // A floating-menu prompt: asked in the thread, or left in the message box
   // to review when "send right away" is off (or an answer is still coming)
   async handlePendingPrompt(prompt, label) {
-    let autoSubmit = false;
-    try { autoSubmit = !!(await chrome.storage.sync.get('settings')).settings?.autoSubmit; } catch (e) { /* review first */ }
-    if (!autoSubmit || this.threadBusy()) {
+    let autoSubmit = true;
+    try { autoSubmit = (await chrome.storage.sync.get('settings')).settings?.autoSubmit !== false; } catch (e) { /* as by default */ }
+    // One that ends in a colon ("Answer my question about it:") waits for the rest
+    if (!autoSubmit || this.threadBusy() || /:\s*$/.test(prompt)) {
       this.fillComposer(prompt);
       return;
     }
@@ -967,7 +1145,7 @@ class YavarSidePanel {
 
 // The panel's features live in src/panel/, one class of methods each; their
 // methods join the panel's here, so each keeps `this` as the panel.
-for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
+for (const part of [ChatPart, AnswersPart, RepoPart, AskPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, FocusPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part.prototype))) {
     if (name === 'constructor') continue;
     if (name in YavarSidePanel.prototype) throw new Error(`${part.name}.${name} is defined twice`);

@@ -35,7 +35,7 @@ export const INTENTS = [
       "say what to check. If there is nothing real, say so plainly and name what you checked; don't invent problems."
   },
   {
-    id: 'better', name: 'Better ways', editable: true,
+    id: 'better', name: 'Improve it', editable: true,
     body: 'Is there a better way to write this code? Suggest alternatives that are simpler, clearer, safer or more usual ' +
       'for this language, each with its trade-off and a short example, most useful first. If the code is already a good ' +
       'choice, say so and why, rather than suggesting changes for their own sake.'

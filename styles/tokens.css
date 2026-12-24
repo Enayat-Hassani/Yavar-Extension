@@ -1,0 +1,133 @@
+/* Yavar's design tokens: colours, space, shape, elevation and motion, one copy
+   for the side panel, Settings and the reader. Light, then dark (follows the
+   system). A page's own sheet adds only what is particular to it. */
+
+:root {
+  /* Code colors (Xcode-like), used by the editors' "yavar" theme */
+  --cm-keyword: #ad3da4;
+  --cm-string: #c41a16;
+  --cm-comment: #5f6d79;
+  --cm-number: #1c00cf;
+  --cm-def: #0f68a0;
+  --cm-builtin: #804fb8;
+  --cm-property: #3e8087;
+  /* The logo's idea: ink is you, the one blue stroke is Yavar. Actions are ink
+     (--primary); blue (--accent) only says where you are, what links, and
+     where the focus is. Neutrals lean slightly blue so the two belong. */
+  --bg-primary: #fafbfc;
+  --bg-secondary: #eff1f4;
+  --bg-tertiary: #dfe2e8;
+  --text-primary: #15181e;
+  --text-secondary: #5a616e;
+  --accent: #0b6cf0;
+  --border: rgba(21, 28, 45, 0.1);
+  --success: #2fb457;
+  --danger: #f0392e;
+  --glass-blur: blur(12px);
+  --tab-on: #ffffff;                        /* the chosen tab, above its track */
+  --surface: #ffffff;                       /* cards, panels, iframe backdrop */
+  --surface-soft: rgba(255, 255, 255, 0.55);
+  --surface-glass: rgba(255, 255, 255, 0.92);
+  --on-accent: #ffffff;         /* text and ticks on accent or success fills */
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  /* Hover on a row, visible on any surface in either theme */
+  --fill-hover: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  /* Held down: one step deeper than hover */
+  --fill-press: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  /* Colour as text, 4.5:1 or better on any surface or tint. --accent, --danger
+     and --success are for fills, borders and focus rings. */
+  --accent-ink: #0a57c2;
+  --danger-ink: #bd241b;
+  --success-ink: #1a7436;
+  --accent-fill: var(--accent);   /* behind --on-accent text */
+  /* The one solid button of a view */
+  --primary: #15181e;
+  --primary-hover: #2c313b;
+  --primary-press: #000000;
+  --on-primary: #ffffff;
+  --shadow-primary: 0 1px 2px rgba(21, 28, 45, 0.12), 0 4px 12px rgba(21, 28, 45, 0.16);
+  --success-fill: #1a7f37;
+  --warning: #a35600;
+  /* Model marks: whose chat it is */
+  --brand-neutral: #6e6e73;
+  --brand-chatgpt: #0b7d61;
+  --brand-claude: #b3532f;
+  --brand-gemini: linear-gradient(135deg, #2b6de0, #8455bd);
+  --brand-api: #1d1d1f;          /* the logo's tile: models Yavar calls itself */
+  /* Type: seven sizes. Panel text is base; reading text and names are md. */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 22px;
+  /* Space: a 4px grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  /* Shape: six radii and a pill */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 18px;
+  --r-2xl: 24px;                /* the message box */
+  --r-pill: 999px;
+  /* Elevation: resting, floating, overlay */
+  --shadow-sm: 0 1px 2px rgba(21, 28, 45, 0.05), 0 1px 3px rgba(21, 28, 45, 0.04);
+  --shadow-md: 0 4px 16px rgba(21, 28, 45, 0.09);
+  --shadow-lg: 0 16px 40px rgba(21, 28, 45, 0.14), 0 2px 6px rgba(21, 28, 45, 0.06);
+  /* Motion: colour changes are quick, things that appear take a beat,
+     sheets and messages travel. One easing for arrivals. */
+  --dur-quick: 140ms;
+  --dur-base: 200ms;
+  --dur-slow: 300ms;
+  --ease-std: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
+}
+
+/* Dark theme follows the OS, matching the embedded chat sites */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-primary: #121418;
+    --bg-secondary: #1f2329;
+    --bg-tertiary: #2d323a;
+    --text-primary: #eef0f4;
+    --text-secondary: #a0a7b4;
+    --accent: #3d95ff;
+    --border: rgba(226, 234, 255, 0.11);
+    --success: #30d158;
+    --danger: #ff453a;
+    --tab-on: #363c45;
+    --surface: #1a1d22;
+    --surface-soft: rgba(226, 234, 255, 0.04);
+    --surface-glass: rgba(26, 29, 34, 0.94);
+    --cm-keyword: #ff7ab2;
+    --cm-string: #ff8170;
+    --cm-comment: #8d9aa6;
+    --cm-number: #d9c97c;
+    --cm-def: #6bdfff;
+    --cm-builtin: #dabaff;
+    --cm-property: #78c2b3;
+    --warning: #ffb340;
+    --accent-ink: #6db2ff;
+    --danger-ink: #ff7a70;
+    --success-ink: #30d158;
+    --accent-fill: #0a6fd8;
+    --primary: #eef0f4;
+    --primary-hover: #ffffff;
+    --primary-press: #c9ced8;
+    --on-primary: #15181e;
+    --shadow-primary: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --success-fill: #23803f;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+    color-scheme: dark;
+  }
+}

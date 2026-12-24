@@ -9,7 +9,7 @@ const RESERVED_OWNERS = new Set(['settings', 'notifications', 'orgs', 'features'
   'new', 'codespaces', 'apps', 'collections', 'events', 'trending', 'dashboard', 'pulls', 'issues']);
 
 // Parse a github.com URL into what the reader needs.
-//   kind: 'repo' | 'tree' | 'blob' | 'pull' | 'commit' | 'other'
+//   kind: 'repo' | 'tree' | 'blob' | 'pull' | 'commit' | 'compare' | 'issue' | 'other'
 //   rest: path segments after blob/ or tree/ (ref + path; the split between
 //         them is ambiguous when a branch name has slashes, see refCandidates)
 //   lines: { start, end } from a #L10-L25 fragment
@@ -34,16 +34,48 @@ export function parseGitHubUrl(url) {
   if ((section === 'blob' || section === 'tree') && rest.length) {
     out.kind = section;
     out.rest = rest;
+  } else if (section === 'pull' && /^\d+$/.test(rest[0] || '') && /^(commits|changes|files)$/.test(rest[1] || '') && /^[0-9a-f]{7,40}$/i.test(rest[2] || '')) {
+    // One commit opened inside a pull request
+    out.kind = 'commit';
+    out.sha = rest[2];
   } else if (section === 'pull' && /^\d+$/.test(rest[0] || '')) {
     out.kind = 'pull';
     out.number = Number(rest[0]);
   } else if (section === 'commit' && /^[0-9a-f]{7,40}$/i.test(rest[0] || '')) {
     out.kind = 'commit';
     out.sha = rest[0];
+  } else if (section === 'issues' && /^\d+$/.test(rest[0] || '')) {
+    out.kind = 'issue';
+    out.number = Number(rest[0]);
+  } else if (section === 'compare' && /^[^:]+?\.\.\.?[^:.][^:]*$/.test(rest.join('/'))) {
+    // Two branches, tags or commits of this repository (a fork's has a ":")
+    out.kind = 'compare';
+    const [, base, head] = /^(.+?)\.\.\.?(.+)$/.exec(rest.join('/'));
+    Object.assign(out, { base, head });
   } else if (section) {
     out.kind = 'other';
   }
   return out;
+}
+
+// How a change on GitHub is named, stored and fetched, or null for a page
+// that isn't one. `moves`: it can gain commits, so it's compared when reopened.
+export function changeOf({ kind, sha = '', number, base, head }) {
+  const short = sha.slice(0, 7);
+  if (kind === 'pull') {
+    return { read: `Read pull request #${number}`, label: `Pull request #${number}`, what: `pull request #${number}`, moves: true,
+      ref: `refs/pull/${number}/head`, id: `pr-${number}`, name: `pr-${number}`, page: `pull/${number}`, api: `pulls/${number}` };
+  }
+  if (kind === 'commit') {
+    return { read: 'Read this commit', label: `Commit ${short}`, what: `commit ${short}`, moves: false,
+      ref: sha, id: sha, name: short, page: `commit/${sha}`, api: `commits/${sha}` };
+  }
+  if (kind === 'compare') {
+    const spec = `${base}...${head}`;
+    return { read: `Read what ${head} changes`, label: `${base} → ${head}`, what: `the changes from \`${base}\` to \`${head}\``, moves: true,
+      ref: head, id: `cmp-${spec}`, name: head, page: `compare/${encodePath(spec)}`, api: `compare/${encodePath(spec)}` };
+  }
+  return null;
 }
 
 // Possible { ref, path } splits of blob/tree segments, shortest ref first.
@@ -249,8 +281,9 @@ export function resolveImports(specs, fromPath, fileSet) {
 
 // A short "start here" list: docs, manifests, then likely entry points.
 export function suggestStartFiles(paths, limit = 6) {
-  const files = paths.filter(isReadablePath);
   const depth = p => p.split('/').length;
+  // Nothing deeper than three levels is ever suggested, and counting is cheap
+  const files = paths.filter(p => depth(p) <= 3 && isReadablePath(p));
   const byName = (re, maxDepth = 1) => files.filter(p => depth(p) <= maxDepth && re.test(p.split('/').pop()));
 
   const picks = [];
@@ -276,7 +309,7 @@ export const READ_MODES = [
   { id: 'lines',   label: 'Line by line', hint: 'Walk through the code slowly' },
   { id: 'fit',     label: 'How it fits', hint: 'Its role in the whole repo' },
   { id: 'bugs',    label: 'Find bugs', hint: 'Bugs, risks, edge cases' },
-  { id: 'better',  label: 'Better ways', hint: 'Simpler or safer alternatives' },
+  { id: 'better',  label: 'Improve it', hint: 'Simpler or safer alternatives' },
   { id: 'quiz',    label: 'Quiz me', hint: 'Test your understanding' },
   { id: 'add',     label: 'Just add', hint: 'Attach without a question' }
 ];

@@ -29,11 +29,11 @@
 
 import { highlightLines, renderMarkdown } from './utils/markdown.js';
 import { langFromPath, blobUrl } from './utils/github.js';
-import { cmModeFor, defineGenericMode, closeBracketKeys } from './utils/codeEditor.js';
+import { loadCodeMirror, codeEditor } from './utils/codeEditor.js';
 import { editedLines, shiftRange, shiftWalk, textSha } from './utils/walkthrough.js';
 import { diffRows } from './utils/changes.js';
-import { idbGet } from './utils/idb.js';
-import { openPanel } from './utils/panel.js';
+import { folderById } from './utils/folders.js';
+import { openPanel, handToPanel } from './utils/panel.js';
 
 // This window, known up front: the panel must open within the click, before any await
 let windowId;
@@ -235,14 +235,6 @@ function place(lines, scroll = true, pulse = true) {
 
 // ----- Editing a local file -----
 
-// The folder a local file came from: the one last opened, or one of the
-// recent folders, matched by name (handles are kept in IndexedDB by the panel)
-async function folderFor(name) {
-  const last = await idbGet('lastFolder');
-  if (last?.name === name) return last;
-  return ((await idbGet('recentFolders')) || []).find(r => r.name === name)?.handle || null;
-}
-
 async function fileIn(dir, path) {
   const parts = path.split('/');
   for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
@@ -254,7 +246,7 @@ async function fileIn(dir, path) {
 // picker can't be written back
 async function offerEdit(view) {
   if (view.repo.source !== 'local' || view.repo.ref || !window.FileSystemFileHandle?.prototype.createWritable) return;
-  const dir = await folderFor(view.repo.repo);
+  const dir = await folderById(view.repo.repo);
   if (view === current && !editing) $('rd-edit').hidden = !dir;
 }
 
@@ -264,13 +256,14 @@ async function startEdit() {
   const view = current;
   const name = view.path.split('/').pop();
   try {
-    const dir = await folderFor(view.repo.repo);
-    if (!dir) throw new Error(`${view.repo.repo} is no longer in Yavar's recent folders; open it again from the panel`);
+    const dir = await folderById(view.repo.repo);
+    if (!dir) throw new Error(`${view.repo.repo} is not a folder Yavar knows; open it again from the panel`);
     if (await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error(`Chrome didn't allow changes to ${view.repo.repo}`);
     const handle = await fileIn(dir, view.path);
     const file = await handle.getFile();
     if (file.size > 5 * 1024 * 1024) throw new Error('it is over 5 MB');
-    openEditor({ view, handle, text: await file.text(), modified: file.lastModified });
+    const [text] = await Promise.all([file.text(), loadCodeMirror()]);
+    openEditor({ view, handle, text, modified: file.lastModified });
   } catch (e) {
     say(`Couldn't edit ${name}: ${e.message}`, true);
   }
@@ -278,19 +271,13 @@ async function startEdit() {
 
 function openEditor(state) {
   const top = topLine();
-  defineGenericMode(CodeMirror);
   const host = $('rd-editor');
   host.replaceChildren();
   host.hidden = false;
   $('rd-code').hidden = true;
   $('rd-md').hidden = true;
   $('rd-view').hidden = true;
-  const cm = CodeMirror(host, {
-    value: state.text, mode: cmModeFor(langFromPath(state.view.path)), theme: 'yavar', lineNumbers: true,
-    lineWrapping: !!prefs.wrap, tabSize: 4, indentUnit: 4, indentWithTabs: false,
-    extraKeys: { Tab: (ed) => ed.somethingSelected() ? ed.indentSelection('add') : ed.replaceSelection(' '.repeat(ed.getOption('indentUnit'))) }
-  });
-  cm.addKeyMap(closeBracketKeys(CodeMirror));
+  const cm = codeEditor(host, { value: state.text, lang: langFromPath(state.view.path), lineWrapping: !!prefs.wrap });
   editing = { ...state, cm, clean: cm.changeGeneration(), saving: false };
   const lines = current?.lines;
   if (lines) for (let n = lines.start - 1; n < Math.min(lines.end, cm.lineCount()); n++) cm.addLineClass(n, 'background', 'rd-edit-band');
@@ -429,7 +416,7 @@ $('rd-md').addEventListener('click', async (e) => {
 // been closed, and it reopens the walk this view belongs to.
 const step = (dir) => {
   openPanel({ windowId });
-  chrome.storage.session.set({ readerNav: { dir, walk: current?.walk || null, repo: current?.repo || null, ts: Date.now() } });
+  handToPanel(windowId, { readerNav: { dir, walk: current?.walk || null, repo: current?.repo || null, ts: Date.now() } });
 };
 $('rd-explain').addEventListener('click', () => step(0));
 $('rd-prev').addEventListener('click', () => step(-1));
@@ -464,7 +451,7 @@ async function checkDisk() {
   if (checking || editing || document.hidden || view?.repo?.source !== 'local' || view.repo.ref || view.diff) return;
   checking = true;
   try {
-    const dir = await folderFor(view.repo.repo);
+    const dir = await folderById(view.repo.repo);
     if (!dir || await dir.queryPermission({ mode: 'read' }) !== 'granted') return;
     const file = await (await fileIn(dir, view.path)).getFile();
     const id = `${view.repo.repo}:${view.path}`;

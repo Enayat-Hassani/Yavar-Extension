@@ -5,8 +5,10 @@
 import { journeyPrompt, parseJourney, connectionTree, pickCoreFiles, isDocPath, moveInPath } from '../utils/journey.js';
 import { isReadablePath } from '../utils/github.js';
 import { idbGet } from '../utils/idb.js';
+import { folderId } from '../utils/folders.js';
 import { extractImports, resolveImports } from '../utils/github.js';
 import { renderMarkdown } from '../utils/markdown.js';
+import { waiting, message } from '../utils/states.js';
 
 export class JourneyPart {
   // The big picture first: the free chat reads the README and core files and
@@ -49,37 +51,39 @@ export class JourneyPart {
   // For the repo in the tab, the folder already open, or (folder: true) a folder you pick
   async openJourney({ folder = false } = {}) {
     try {
-      if (folder) return this.showFolderChoice({ review: false });
+      if (folder) { this._projectSide = 'map'; return await this.showFolderChoice(); }
       if (this._tabCtx?.gh) {
         await this.ensureRepoTree();
       }
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
       return;
     }
     if (!this.repoTree) {
       this.showNotification('Open a GitHub repository in your tab, or pick a project folder');
       return;
     }
-    this.journey = await this.loadJourney();
     this.walkPanel.classList.remove('hidden');
-    if (this.journey) this.showJourneyMap();
-    else await this.createJourney();
+    await this.showProject('map');
   }
 
-  // "Read a project folder" or "Changes in a project folder": the folders you opened
-  // before, or a new one
-  async showFolderChoice({ review = this._folderReview } = {}) {
-    this._folderReview = review;
+  // One side of the open project: its reading map, or its changes
+  async showProject(side = this._projectSide) {
+    if (side === 'changes') return this.showChanges();
+    this.journey = await this.loadJourney();
+    this.showJourneyMap();
+  }
+
+  // "Open a project folder": the ones you opened before, or a new one
+  async showFolderChoice() {
     this.walkView = 'folders';
-    document.getElementById('walk-title').textContent = review ? 'Changes' : 'Reading';
-    document.getElementById('walk-sub').textContent = 'A project folder';
+    this.sheetTitle('Project folder', '');
     this.walkPanel.classList.remove('hidden');
     let recent = window.showDirectoryPicker ? (await idbGet('recentFolders')) || [] : [];
     // Folders opened before the recent list existed are only in lastFolder
     if (!recent.length && window.showDirectoryPicker) {
       const last = await idbGet('lastFolder');
-      if (last) recent = [{ name: last.name, handle: last, ts: 0 }];
+      if (last) recent = [{ name: await folderId(last), handle: last, ts: 0 }];
     }
     this._recentFolders = recent;
     let states = {};
@@ -92,12 +96,10 @@ export class JourneyPart {
             return `<li class="rv-option"><button type="button" class="jr-folder" data-wk="folder" data-i="${k}">` +
               `<span class="jr-folder-name">${esc(r.name)}</span>${status ? `<span class="jr-folder-status">${esc(status)}</span>` : ''}` +
               `<span class="home-chev" aria-hidden="true">›</span></button>` +
-              (status && !review ? `<button type="button" class="files-link-btn rv-restart" data-wk="folder-forget" data-i="${k}" aria-label="Delete the reading of ${esc(r.name)}">Delete</button>` : '') +
+              (status ? `<button type="button" class="files-link-btn rv-restart" data-wk="folder-forget" data-i="${k}" aria-label="Delete the reading of ${esc(r.name)}">Delete</button>` : '') +
               `</li>`;
           }).join('')}</ul>`
-        : `<p class="wk-summary">${review
-          ? 'Pick the project folder, the one holding its .git. Yavar compares it with your last commit, or with what you last pushed, and walks you through the changes line by line.'
-          : 'Pick a folder on this computer. Yavar gives you the big picture first, then walks you through it file by file.'}</p>`) +
+        : `<p class="wk-summary">Pick the project's top folder. Read it from the big picture down to each file, or go over your changes before you commit. Files stay on this computer until you ask about them.</p>`) +
       `<div class="jr-actions"><button type="button" class="files-send jr-primary" data-wk="folder-new">Choose a folder…</button></div>`;
   }
 
@@ -105,18 +107,15 @@ export class JourneyPart {
   async openFolderJourney(i) {
     const recent = i == null ? null : this._recentFolders?.[Number(i)];
     if (!(await this.openLocalFolder(recent ? { handle: recent.handle } : {}))) return;
-    if (this._folderReview) return this.showChanges();
-    this.journey = await this.loadJourney();
-    if (this.journey) this.showJourneyMap();
-    else await this.createJourney();
+    await this.showProject();
   }
 
   showJourneyMap() {
     this.walkView = 'map';
+    this._projectSide = 'map';
     this._journeyEditing = false;
     this._journeyError = null;
-    document.getElementById('walk-title').textContent = 'Reading';
-    document.getElementById('walk-sub').textContent = this.repoDisplayName();
+    this.sheetTitle('Reading', this.repoDisplayName(), 'map');
     this.renderJourney();
     this.walkBody.scrollTop = 0;
   }
@@ -128,6 +127,7 @@ export class JourneyPart {
     const keys = Object.keys(all).filter(k => k === `journey:${id}` || k === `readMarks:${id}` ||
       (k.startsWith(`walk:${id}:`) && !k.startsWith(`walk:${id}:@`)));
     await chrome.storage.local.remove(keys);
+    await this.dropReading(keys);
   }
 
   // From the map: delete this project's reading and go back to where it began
@@ -138,8 +138,8 @@ export class JourneyPart {
     await this.forgetReading(id);
     this.journey = null;
     this._briefs = {};
-    this.showNotification(`🗑️ Deleted the reading of ${this.repoDisplayName()}`);
-    if (this.repoTree.source === 'local') return this.showFolderChoice({ review: false });
+    this.showNotification(`Deleted the reading of ${this.repoDisplayName()}`);
+    if (this.repoTree.source === 'local') return this.showFolderChoice();
     if (this._tabCtx?.gh) { this._tabCtx.journey = null; this.renderHome(); }
     this.walkPanel.classList.add('hidden');
   }
@@ -150,8 +150,8 @@ export class JourneyPart {
     if (!r || !this.confirmTwice(`folder-forget:${r.name}`, `Click Delete again to delete the reading of ${r.name}`)) return;
     await this.forgetReading(`local/${r.name}`);
     if (this.repoTree?.source === 'local' && this.repoTree.repo === r.name) { this.journey = null; this._briefs = {}; }
-    this.showNotification(`🗑️ Deleted the reading of ${r.name}`);
-    await this.showFolderChoice({ review: false });
+    this.showNotification(`Deleted the reading of ${r.name}`);
+    await this.showFolderChoice();
   }
 
   async resetJourney() {
@@ -160,37 +160,56 @@ export class JourneyPart {
     await this.createJourney();
   }
 
+  // The files an overview is made from: the README, then the core ones
+  overviewPaths() {
+    const readme = this.repoTree.items.find(i => i.type === 'blob' && /^readme(\.\w+)?$/i.test(i.path))?.path;
+    return [...new Set([readme, ...pickCoreFiles(this.repoTree.items)].filter(Boolean))].slice(0, 12);
+  }
+
+  // Another project may be opened while the answer is written: the map is
+  // kept under the project it's about, and only shown while that one is open
   async createJourney() {
-    if (this._journeyPending) return;
+    if (this._journeyPending) {
+      if (this._journeyPending !== this.journeyKey()) this.showNotification('Another project\'s overview is still being written');
+      return;
+    }
+    const tree = this.repoTree;
+    const key = this.journeyKey();
+    const here = () => this.journeyKey() === key;
     this.walkView = 'map';
-    document.getElementById('walk-title').textContent = 'Reading';
-    document.getElementById('walk-sub').textContent = this.repoDisplayName();
-    this._journeyPending = true;
+    this.sheetTitle('Reading', this.repoDisplayName(), 'map');
+    this._journeyPending = key;
     this._journeyError = null;
     this._journeyRaw = '';
     this.renderJourney();
     const done = this.journey?.done || [];
     try {
-      const readme = this.repoTree.items.find(i => i.type === 'blob' && /^readme(\.\w+)?$/i.test(i.path))?.path;
-      const paths = [...new Set([readme, ...pickCoreFiles(this.repoTree.items)].filter(Boolean))].slice(0, 12);
-      const files = (await this.fetchRepoFilesMany(paths)).filter(f => !f.error);
+      const files = (await this.fetchRepoFilesMany(this.overviewPaths())).filter(f => !f.error);
       if (!files.length) throw new Error('could not read the project files');
-      const fname = `${this.repoTree.repo}-overview.md`.replace(/[^\w.-]+/g, '-');
+      const fname = `${tree.repo}-overview.md`.replace(/[^\w.-]+/g, '-');
+      const label = this.repoDisplayName();
       // Show the reading order as the AI writes it
-      const { value: parsed, text, tried } = await this.askForJson(journeyPrompt(this.repoDisplayName(), fname), {
+      const { value: parsed, text, tried } = await this.askForJson(journeyPrompt(label, fname), {
         attachments: [{ filename: fname, content: this.packFor(files) }], live: this.walkBody, list: 'file', topic: this.readTopic(),
-        parse: (t) => parseJourney(t, this.repoTree.fileSet, this.repoTree.repo)
+        parse: (t) => parseJourney(t, tree.fileSet, tree.repo)
       });
       if (!parsed) {
-        this._journeyRaw = text;
+        if (here()) this._journeyRaw = text;
         throw new Error(`couldn't find a reading order of files from this project in the replies (asked ${tried})`);
       }
-      await this.saveJourney({ ...parsed, done, created: Date.now() });
-      this._readingContext = { label: this.repoDisplayName(), ts: Date.now() };
+      const state = { ...parsed, done, created: Date.now() };
+      if (here()) {
+        await this.saveJourney(state);
+        this._readingContext = { label, ts: Date.now() };
+      } else {
+        await chrome.storage.local.set({ [key]: state });
+        this.showNotification(`The overview of ${label} is ready`);
+      }
     } catch (e) {
-      this._journeyError = e.message;
+      if (here()) this._journeyError = e.message;
+      else this.showProblem(`Couldn't get the overview: ${e.message}`);
     } finally {
-      this._journeyPending = false;
+      this._journeyPending = null;
       if (this.walkView === 'map') this.renderJourney();
     }
   }
@@ -201,15 +220,29 @@ export class JourneyPart {
     const esc = (t) => this.escapeHtml(t || '');
     const j = this.journey;
     const local = this.repoTree?.source === 'local';
-    const other = local ? `<button type="button" class="files-link-btn jr-link" data-wk="folders">Read another folder</button>` : '';
+    const other = local ? `<button type="button" class="files-link-btn jr-link" data-wk="folders">Another folder</button>` : '';
+    const pending = this._journeyPending && this._journeyPending === this.journeyKey();
+    // Not begun: what it does, and what it sends, before anything is sent
+    if (!j && !pending && !this._journeyError) {
+      const paths = this.overviewPaths();
+      const to = this.answerWith === 'api' ? 'the API model' : this.getCurrentModel()?.name || 'your AI';
+      this.walkBody.innerHTML = `<div class="jr-begin"><h3>Start with the big picture</h3>` +
+        `<p>What the project does, how its parts fit, and an order to read the files in. Then each file, block by block.</p>` +
+        (paths.length
+          ? `<button type="button" class="files-send jr-primary" data-wk="journey-create">Get the big picture</button>` +
+            `<details class="jr-sends"><summary>Sends ${paths.length} file${paths.length === 1 ? '' : 's'} to ${esc(to)}</summary>` +
+            `<ul>${paths.map(p => `<li><code>${esc(p)}</code></li>`).join('')}</ul></details>`
+          : `<p>No files here that Yavar can read.</p>`) + `</div>` +
+        (other ? `<div class="jr-foot">${other}</div>` : '');
+      return;
+    }
     // A failed new overview says so, even when an older map exists
-    if (this._journeyPending || this._journeyError || !j) {
-      this.walkBody.innerHTML = this._journeyPending
-        ? `<div class="sheet-wait"><span class="files-spinner"></span>Reading the README and core files for the big picture…<div class="sheet-live"></div></div>`
-        : `<div class="sheet-intro"><p>⚠️ Could not get an overview${this._journeyError ? `: ${esc(this._journeyError)}` : ''}.</p>` +
-          `<div class="jr-actions jr-start">` +
-            (j ? `<button type="button" class="files-link-btn jr-link" data-wk="map">Back to the current map</button>` : '<span></span>') +
-            `<button type="button" class="files-send jr-primary" data-wk="journey-create">Ask again</button></div></div>` +
+    if (pending || this._journeyError || !j) {
+      this.walkBody.innerHTML = pending
+        ? waiting('Reading the README and core files for the big picture…', { live: true })
+        : message(`Couldn't get an overview${this._journeyError ? `: ${this._journeyError}` : ''}`, { failed: true, actions: [
+          { label: 'Ask again', attr: 'data-wk="journey-create"' },
+          ...(j ? [{ label: 'Back to the current map', attr: 'data-wk="map"' }] : [])] }) +
           this.replyDisclosure(this._journeyRaw) + other;
       return;
     }
@@ -282,7 +315,7 @@ export class JourneyPart {
   async addToOrder(input) {
     const file = input.value.trim().replace(/^\.?\//, '');
     if (!file) return;
-    if (!this.repoTree.fileSet.has(file)) { this.showNotification(`⚠️ ${file} isn't a file in this project`); return; }
+    if (!this.repoTree.fileSet.has(file)) { this.showProblem(`${file} isn't a file in this project`); return; }
     if (this.journey.path.some(p => p.file === file)) { this.showNotification(`${file} is already in the order`); return; }
     await this.editOrder(path => [...path, { file, why: '' }]);
     this.walkBody.querySelector('.jr-add-input')?.focus();

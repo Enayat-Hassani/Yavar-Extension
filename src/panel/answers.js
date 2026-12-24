@@ -14,7 +14,7 @@ export class AnswersPart {
   // (openInChat, for answers the chat site wrote).
   // inline: drawn as part of what it answers (a walkthrough block, a review
   // step) rather than as a separate card
-  answerCard(container, { title, onUseCode = null, collapsible = false, saveAs = null, onRetry = null, onAskChat = null, openInChat = true, inline = false } = {}) {
+  answerCard(container, { title, onUseCode = null, collapsible = false, saveAs = null, onRetry = null, onAskChat = null, elsewhere = null, openInChat = true, inline = false } = {}) {
     const card = document.createElement('div');
     card.className = 'answer-card is-writing' + (inline ? ' is-inline' : '');
     const icon = (d) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -44,6 +44,7 @@ export class AnswersPart {
     let code = [];
     let pending = null;
     let finalText = '';
+    let written = '';   // what has arrived so far
     const paint = (text, final = false) => {
       const r = renderMarkdown(text);
       body.innerHTML = r.html;
@@ -71,6 +72,7 @@ export class AnswersPart {
       if (ans === 'chat') { this.closeSheets(); return; }
       if (ans === 'toggle') { card.classList.toggle('collapsed'); return; }
       if (ans === 'retry') { onRetry?.(); return; }
+      if (ans === 'elsewhere') { btn.disabled = true; elsewhere.ask(); return; }
       if (ans === 'askchat') { btn.disabled = true; onAskChat?.(); return; }
       if (ans === 'copy') {
         try { await navigator.clipboard.writeText(finalText); flash(btn, 'is-done'); } catch (err) { /* ignore */ }
@@ -78,11 +80,12 @@ export class AnswersPart {
       }
       if (ans === 'save') {
         if (btn.disabled) return;
-        await this.addHistoryEntry({
+        const kept = await this.addHistoryEntry({
           id: 'h_' + Date.now(), ts: Date.now(), platform: card.querySelector('.answer-title').textContent || 'AI', url: '',
           prompt: saveAs.prompt || title || '', answer: finalText,
           topic: (this._readingContext && Date.now() - this._readingContext.ts < 3600000) ? this._readingContext.label : ''
         });
+        if (!kept) return;
         btn.classList.add('is-done');
         btn.disabled = true;
         btn.title = 'Saved';
@@ -110,8 +113,11 @@ export class AnswersPart {
       update: (text) => {
         // done() may land before the frame does: then there's nothing left to paint
         if (pending == null) requestAnimationFrame(() => { if (pending != null) paint(pending); pending = null; });
-        pending = text;
+        pending = written = text;
+        if (text) status('');
       },
+      // Before any text: "Opening ChatGPT…", "Thinking…"
+      phase: (text) => { if (!written) status(text); },
       done: (text) => {
         pending = null;
         finalText = text;
@@ -122,13 +128,24 @@ export class AnswersPart {
       },
       // Answered through the API: which model is writing it
       setModel: (label) => { card.querySelector('.answer-title').textContent = label; },
-      fail: (msg) => {
+      // kind: see chatError. Stopping isn't a failure, and what was written stays.
+      fail: (msg, kind = '') => {
+        const stopped = kind === 'stopped';
+        pending = null;
+        finalText = written;
+        if (written) paint(written, true);
         card.classList.remove('is-writing');
-        card.classList.add('is-failed');
+        card.classList.add(stopped ? 'is-stopped' : 'is-failed');
         body.querySelector('.answer-wait')?.remove();
-        status('⚠️ ' + msg);
-        // A failed answer can be asked again; nothing else applies
-        foot.querySelectorAll('[data-ans]:not([data-ans="retry"]):not([data-ans="askchat"])').forEach(b => b.remove());
+        status(stopped ? 'Stopped' : msg.charAt(0).toUpperCase() + msg.slice(1));
+        // Ask again, another AI, or the chat itself to see why
+        const keep = ['retry', 'askchat', ...(stopped ? [] : ['chat']), ...(written ? ['copy'] : [])];
+        foot.querySelectorAll('[data-ans]').forEach(b => { if (!keep.includes(b.dataset.ans)) b.remove(); });
+        const chat = foot.querySelector('[data-ans="chat"]');
+        if (chat) { chat.textContent = `Show ${chatName}`; chat.title = 'See what the chat shows, or sign in there'; }
+        if (elsewhere && ['limit', 'closed', 'silent', 'site'].includes(kind)) {
+          foot.insertAdjacentHTML('beforeend', `<button type="button" class="answer-chip" data-ans="elsewhere" title="Ask the same question there; it gets this conversation too">Ask ${this.escapeHtml(elsewhere.name)} instead</button>`);
+        }
         foot.hidden = !foot.children.length;
       }
     };
@@ -153,10 +170,12 @@ export class AnswersPart {
       try {
         await this.showAnswerIn(container, nextOpts.via === 'chat' ? this.getCurrentModel()?.name || 'Chat' : title, prompt, nextOpts);
       } finally {
-        if (inThread) this.setBusy(false);
+        if (inThread) { this.setBusy(false); setTimeout(() => this.sendNext()); }
       }
     };
+    const other = inThread && !api ? this.otherChat() : null;
     const card = this.answerCard(container, {
+      elsewhere: other && { name: other.name, ask: () => { if (this.threadBusy()) return; this.switchModel(other.id); again(card, { ...opts, via: 'chat' }, true); } },
       title, onUseCode, collapsible, saveAs, inline,
       onRetry: () => again(card, opts, true),
       // A second opinion from the chat site, which hasn't seen this conversation
@@ -182,6 +201,7 @@ export class AnswersPart {
       const text = await this.askInPanel(askPrompt, {
         attachments: askAttachments, via, topic,
         onModel: (label) => card.setModel(label),
+        onPhase: (text) => card.phase(text),
         onProgress: (t) => {
           card.update(show(t));
           if (!shown && t) { shown = true; card.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
@@ -192,19 +212,21 @@ export class AnswersPart {
       if (inThread) {
         if (handoff && !opts.handoff) this._handoff = false;   // the new model has it now
         this._turns = [...this.threadTurns(), { q: saveAs?.prompt || title, a: text, by: card.el.querySelector('.answer-title').textContent, el: card.el }];
+        this.keepThread();
       }
       if (api && inThread) this.suggestFollowups(card.el, saveAs?.prompt || '', text);
       return text;
     } catch (e) {
-      card.fail(e.message);
+      card.fail(e.message, e.kind);
       return null;
     }
   }
 
   // Three short next questions under the latest API answer, from a free
-  // model only (never the paid one). Tapping one asks it.
+  // model only (never the paid one) at the service that answered, so the
+  // conversation goes nowhere new. Tapping one asks it.
   async suggestFollowups(cardEl, question, answer) {
-    const route = buildRoute(await loadApiConfig()).filter(s => !s.paid);
+    const route = buildRoute(await loadApiConfig()).filter(s => !s.paid && s.base === this._lastApiStep?.base);
     if (!route.length) return;
     let list = [];
     try {

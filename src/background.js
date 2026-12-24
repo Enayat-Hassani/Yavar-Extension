@@ -4,7 +4,7 @@
 import { ContextMenuHandler } from './utils/contextMenu.js';
 import { CommandHandler } from './utils/commands.js';
 import { syncFrameRules } from './utils/frameRules.js';
-import { openPanel, trackPanels, setupActionClick } from './utils/panel.js';
+import { openPanel, handToPanel, trackPanels, setupActionClick } from './utils/panel.js';
 
 trackPanels();
 setupActionClick();
@@ -19,7 +19,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Initialize on install
 chrome.runtime.onInstalled.addListener(async (details) => {
-  console.log('[Yavar] Extension installed:', details.reason);
   
   // Initialize default settings
   const defaultSettings = {
@@ -32,6 +31,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   const existing = await chrome.storage.sync.get('settings');
   if (!existing.settings) {
     await chrome.storage.sync.set({ settings: defaultSettings });
+    if (details.reason === 'install') await chrome.storage.local.set({ firstRun: true });
   }
   
   // Create context menus
@@ -50,7 +50,6 @@ chrome.commands.onCommand.addListener((command, tab) => {
 
 // Message routing - single listener for all messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log('[Background] Message received:', message.action || message.type);
   
   // Handle ping to keep service worker awake
   if (message.action === 'ping') {
@@ -64,7 +63,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // so no follow-up messages are needed.
   if (message.action === 'trigger_auto_submit') {
     const tabId = sender.tab?.id;
-    chrome.storage.session.set({ pendingAutoSubmit: message.prompt, pendingPromptLabel: message.label || '', lastSubmitTime: Date.now() });
+    handToPanel(sender.tab?.windowId, { pendingAutoSubmit: message.prompt, pendingPromptLabel: message.label || '', lastSubmitTime: Date.now() });
     // Open synchronously: an await before this would lose the user gesture
     if (tabId) openPanel({ tabId, windowId: sender.tab?.windowId });
     sendResponse({ success: true });
@@ -74,7 +73,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Text selected on a page, sent as-is: it joins the message as a chip
   if (message.action === 'send_selection') {
     const tab = sender.tab;
-    chrome.storage.session.set({ pendingSelection: { text: message.text, title: tab?.title || '', url: tab?.url || '' } });
+    handToPanel(tab?.windowId, { pendingSelection: { text: message.text, title: tab?.title || '', url: tab?.url || '' } });
     // Open synchronously: an await before this would lose the user gesture
     if (tab?.id) openPanel({ tabId: tab.id, windowId: tab.windowId });
     sendResponse({ success: true });
@@ -104,28 +103,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Handle area selected — capture tab then send cropped rect to sidepanel
   if (message.action === 'area_selected') {
-    console.log('[Yavar BG] area_selected received, rect:', message.rect);
     (async () => {
       try {
         const tab = sender.tab;
-        console.log('[Yavar BG] Tab:', tab?.id);
         // Small delay to let the overlay removal render
         await new Promise(r => setTimeout(r, 80));
 
-        console.log('[Yavar BG] Capturing visible tab...');
         const dataUrl = await chrome.tabs.captureVisibleTab(null, {
           format: 'png',
           quality: 100
         });
-        console.log('[Yavar BG] Captured, length:', dataUrl?.length);
 
         // Store in session storage for sidepanel to pick up (more reliable than sendMessage)
-        await chrome.storage.session.set({
+        await handToPanel(tab?.windowId, {
           pendingScreenshot: dataUrl,
           pendingScreenshotRect: message.rect,
           pendingCapture: message.capture || null
         });
-        console.log('[Yavar BG] Stored screenshot in session storage');
 
         // Open sidebar to show the screenshot
         const tabId = sender.tab?.id;
@@ -193,7 +187,7 @@ function injectPicker() {
   // The picked (or hovered) box; its huge shadow dims everything else
   const box = document.createElement('div');
   box.style.cssText = `
-    position: absolute; border: 2px solid #0071e3; background: rgba(0, 113, 227, 0.08);
+    position: absolute; border: 2px solid #0b6cf0; background: rgba(11, 108, 240, 0.08);
     box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35); border-radius: 4px; display: none; pointer-events: none;
   `;
   overlay.appendChild(box);
@@ -201,7 +195,7 @@ function injectPicker() {
   const tag = document.createElement('div');
   tag.style.cssText = `
     position: absolute; display: none; padding: 2px 7px; border-radius: 5px; pointer-events: none;
-    background: #0071e3; color: #fff; font: 600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #0b6cf0; color: #fff; font: 600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif;
     white-space: nowrap;
   `;
   overlay.appendChild(tag);
@@ -237,7 +231,7 @@ function injectPicker() {
     return b;
   };
   const cancelBtn = barBtn('✕', 'Cancel (Esc)', 'transparent');
-  const okBtn = barBtn('✓', 'Use this (Enter)', '#0071e3');
+  const okBtn = barBtn('✓', 'Use this (Enter)', '#0b6cf0');
   overlay.appendChild(bar);
 
   let startX, startY, dragging = false, moved = false;
@@ -431,4 +425,3 @@ function injectPicker() {
   document.body.appendChild(overlay);
 }
 
-console.log('[Yavar] Background service worker initialized');

@@ -8,6 +8,7 @@ import { textSha } from '../utils/walkthrough.js';
 import { idbGet, idbSet } from '../utils/idb.js';
 import { isSecretPath, timeAgo } from '../utils/github.js';
 import { fileGroups } from '../utils/changes.js';
+import { waiting, message } from '../utils/states.js';
 
 export class ReviewPart {
   // Chrome can't run git, so .git is read directly (utils/git.js): the files
@@ -19,7 +20,8 @@ export class ReviewPart {
       return;
     }
     this.walkPanel.classList.remove('hidden');
-    await this.showFolderChoice({ review: true });
+    this._projectSide = 'changes';
+    await this.showFolderChoice();
   }
 
   // "Changes · <folder>" on the start page: the folder reviewed
@@ -28,7 +30,6 @@ export class ReviewPart {
     const handle = this._reviewFolder || await idbGet('reviewFolder');
     if (!handle) return this.startReview();
     this.walkPanel.classList.remove('hidden');
-    this._folderReview = true;
     if (!(await this.openLocalFolder({ handle }))) return;
     await this.showChanges();
   }
@@ -74,7 +75,7 @@ export class ReviewPart {
       try {
         if (!(await this.ensureRepoTree())) throw new Error('open a GitHub repository first');
       } catch (e) {
-        this.showNotification('⚠️ ' + e.message);
+        this.showProblem(e.message);
         return;
       }
       this.walkPanel.classList.remove('hidden');
@@ -95,15 +96,15 @@ export class ReviewPart {
   // The sheet: your work (a folder only; GitHub can't see it) and the
   // recent commits, each saying how far its walk got
   async showChanges() {
-    this.walkView = 'folders';
+    const view = this.walkView = 'changes';
+    this._projectSide = 'changes';
     const t = this.repoTree;
     const local = t?.source === 'local';
     const name = t?.repo || '';
-    document.getElementById('walk-title').textContent = 'Changes';
-    document.getElementById('walk-sub').textContent = this.repoDisplayName();
+    this.sheetTitle('Changes', this.repoDisplayName(), 'changes');
     const esc = (s) => this.escapeHtml(s || '');
     this._review = null;
-    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Reading the history…</div>`;
+    this.walkBody.innerHTML = waiting('Reading the history…', { rows: 6 });
     let st = null;
     let commits;
     try {
@@ -112,20 +113,26 @@ export class ReviewPart {
         st = await repo.state();
         if (!st.sha) throw new Error('the repository has no commits yet');
         commits = await repo.log(st.sha, 20);
+        // Your work starts where your branch left the remote one: commits only
+        // the remote has aren't yours, and would read as deletions
+        if (st.upstream) st.upstream.base = await repo.mergeBase(st.sha, st.upstream.sha) || st.upstream.sha;
       } else {
         commits = await this.fetchRecentCommits();
       }
     } catch (e) {
-      this.walkBody.innerHTML = `<div class="sheet-intro"><p>⚠️ ${esc(e.message)}.</p>` +
-        (local ? `<button type="button" class="files-send jr-primary" data-wk="folders">Choose another folder</button>` : '') + `</div>`;
+      if (this.walkView !== view || this.repoTree !== t) return;
+      this.walkBody.innerHTML = message(`Couldn't read the history: ${e.message}`, { failed: true, actions: [
+        { label: 'Try again', attr: 'data-wk="review-back"' },
+        ...(local ? [{ label: 'Choose another folder', attr: 'data-wk="folders"' }] : [])] });
       return;
     }
     this._review = st;
     this._commits = commits;
-    const bases = local ? ['head', ...(st.upstream && st.upstream.sha !== st.sha ? ['upstream'] : [])] : [];
+    const bases = local ? ['head', ...(st.upstream && st.upstream.base !== st.sha ? ['upstream'] : [])] : [];
     const commitKey = (sha) => `walk:${local ? `local/${name}` : `${t.owner}/${t.repo}`}:@${sha}`;
     let saved = {};
     try { saved = await chrome.storage.local.get([...bases.map(b => this.reviewKey(b)), ...commits.map(c => commitKey(c.sha))]); } catch (e) { /* none */ }
+    if (this.walkView !== view || this.repoTree !== t) return;   // moved on while it was read
     // A walk begun earlier shows how far it got, and can be begun again
     const option = (base, title, desc) => {
       const done = this.changeProgress(saved[this.reviewKey(base)]);
@@ -163,7 +170,9 @@ export class ReviewPart {
     const c = this._commits?.find(x => x.sha === sha);
     if (!c) return;
     const t = this.repoTree;
-    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Reading commit ${sha.slice(0, 7)}…</div>`;
+    this.sheetTitle('Read the change', c.title);
+    this.walkView = 'loading';
+    this.walkBody.innerHTML = waiting(`Reading commit ${sha.slice(0, 7)}…`);
     if (t.source !== 'local') return this.walkChange({ owner: t.owner, repo: t.repo, kind: 'commit', sha, title: c.title });
     await this.openLocalChange({ local: true, owner: '', repo: t.repo, kind: 'commit', sha, parent: c.parents[0] || null, ref: sha,
       title: c.title, base: sha.slice(0, 7), label: `Commit ${sha.slice(0, 7)}`, what: `commit ${sha.slice(0, 7)}`,
@@ -202,9 +211,11 @@ export class ReviewPart {
     const name = this.repoTree?.repo;
     if (!st || !name) return;
     const up = base === 'upstream' && st.upstream;
-    this.walkBody.innerHTML = `<div class="sheet-wait"><span class="files-spinner"></span>Comparing the files with ${up ? st.upstream.name : 'your last commit'}…</div>`;
+    this.sheetTitle('Read the change', name);
+    this.walkView = 'loading';
+    this.walkBody.innerHTML = waiting(`Comparing the files with ${up ? st.upstream.name : 'your last commit'}…`);
     const change = { local: true, owner: '', repo: name, ref: '', kind: 'local', title: '', base: up ? 'unpushed' : 'uncommitted',
-      sha: up ? st.upstream.sha : st.sha,
+      sha: up ? st.upstream.base : st.sha,
       label: up ? `Not pushed · since ${st.upstream.name}` : 'Not committed yet',
       what: up ? `the changes on ${st.branch} not pushed to ${st.upstream.name} yet, commits and uncommitted work together`
         : `the changes not committed yet${st.branch ? ` on ${st.branch}` : ''}` };
@@ -214,11 +225,11 @@ export class ReviewPart {
   // Walk a change of a folder (your work, or a commit). Its diff's hash
   // tells a walk of the same changes (opened again) from one that moved on.
   async openLocalChange(change, emptyNote, key = change.key) {
+    const name = this.repoTree?.repo;
     try {
       const diff = await this.localDiff({ ...change, key });
       if (!diff) {
-        this.walkBody.innerHTML = `<div class="sheet-intro"><p>${this.escapeHtml(emptyNote)}</p>` +
-          `<button type="button" class="files-link-btn jr-link" data-wk="review-back">Back</button></div>`;
+        this.walkBody.innerHTML = message(emptyNote, { actions: [{ label: 'Back to Changes', attr: 'data-wk="review-back"' }] });
         return false;
       }
       change.diffHash = await textSha(diff);
@@ -234,14 +245,14 @@ export class ReviewPart {
       // The start page offers this folder next time, one click away
       if (this.localRoot && this._reviewFolder !== this.localRoot) {
         this._reviewFolder = this.localRoot;
+        this._reviewName = name;
         idbSet('reviewFolder', this.localRoot);
         this.renderHome();
       }
       await this.walkChange(change);
       return true;
     } catch (e) {
-      this.walkBody.innerHTML = `<div class="sheet-intro"><p>⚠️ Could not read the changes: ${this.escapeHtml(e.message)}.</p>` +
-        `<button type="button" class="files-link-btn jr-link" data-wk="review-back">Back</button></div>`;
+      this.walkBody.innerHTML = message(`Couldn't read the changes: ${e.message}`, { failed: true, actions: [{ label: 'Back to Changes', attr: 'data-wk="review-back"' }] });
     }
   }
 

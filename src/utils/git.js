@@ -214,6 +214,39 @@ export function gitRepo(git) {
     return out;
   }
 
+  // The latest commit two histories share, or null (unrelated, or a shallow
+  // clone that ends before it). Commits are visited newest first, each marked
+  // with the side(s) it was reached from.
+  async function mergeBase(a, b) {
+    const seen = new Map();   // sha -> { sides, date, parents }
+    const queue = [];
+    const reach = async (sha, sides) => {
+      let c = seen.get(sha);
+      if (!c) {
+        let text;
+        try { text = dec.decode((await read(sha)).data); } catch (e) { return; }   // beyond a shallow clone
+        const head = text.split('\n\n', 1)[0];
+        c = { sides: 0, date: Number(/^committer .* (\d+) [+-]\d{4}$/m.exec(head)?.[1] || 0),
+          parents: [...head.matchAll(/^parent ([0-9a-f]{40})$/gm)].map(m => m[1]) };
+        seen.set(sha, c);
+      }
+      if ((c.sides | sides) === c.sides) return;
+      c.sides |= sides;
+      if (!queue.includes(c)) queue.push(c);
+      c.sha = sha;
+    };
+    await reach(a, 1);
+    await reach(b, 2);
+    while (queue.length) {
+      let at = 0;
+      for (let i = 1; i < queue.length; i++) if (queue[i].date > queue[at].date) at = i;
+      const [c] = queue.splice(at, 1);
+      if (c.sides === 3) return c.sha;
+      for (const p of c.parents) await reach(p, c.sides);
+    }
+    return null;
+  }
+
   // The branch checked out, HEAD's sha, and the remote branch it pushes to
   async function state() {
     const head = await text('HEAD');
@@ -233,7 +266,7 @@ export function gitRepo(git) {
     return { branch, sha, upstream };
   }
 
-  return { read, resolve, commitFiles, commit, log, state };
+  return { read, resolve, commitFiles, commit, log, mergeBase, state };
 }
 
 // ---- Diffs ----
@@ -319,6 +352,14 @@ export function fileDiff(path, before, after, status = 'modified') {
 const MAX_FILE = 1024 * 1024;
 const isBinary = (bytes) => bytes.subarray(0, 8000).includes(0);
 
+// Git on Windows usually checks files out with CRLF line endings and commits
+// them with LF (core.autocrlf, set outside the folder where it can't be
+// read). As git does, a file committed without any CRLF is compared with its
+// CRLFs as LF; one committed with them is compared as it is.
+const hasCrlf = (bytes) => { for (let i = bytes.indexOf(13); i >= 0; i = bytes.indexOf(13, i + 1)) if (bytes[i + 1] === 10) return true; return false; };
+const asCommitted = (bytes, before) => (!hasCrlf(bytes) || isBinary(bytes) || hasCrlf(before) ? bytes
+  : bytes.filter((c, i) => c !== 13 || bytes[i + 1] !== 10));
+
 // .gitignore patterns (the root file, .git/info/exclude, and nested ones),
 // enough of git's rules for deciding whether a new file is worth reviewing.
 // sources: [{ dir: '' | 'sub/dir', text }]. Later rules win, as in git.
@@ -400,10 +441,12 @@ export async function workingDiff(repo, baseSha, work, { isIgnored = () => false
     const blob = sha || onDisk.has(path) ? await work.file(path) : null;
     if (sha && blob) {
       if (blob.size > MAX_FILE) continue;
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (await blobSha(bytes) === sha) continue;
-      files++;
+      const raw = new Uint8Array(await blob.arrayBuffer());
+      if (await blobSha(raw) === sha) continue;
       const before = (await repo.read(sha)).data;
+      const bytes = asCommitted(raw, before);
+      if (bytes !== raw && await blobSha(bytes) === sha) continue;
+      files++;
       out.push(isBinary(bytes) || isBinary(before)
         ? `diff --git a/${path} b/${path}\nBinary files a/${path} and b/${path} differ\n`
         : fileDiff(path, dec.decode(before), dec.decode(bytes)));

@@ -127,3 +127,48 @@ test('cost: OpenRouter figure first, else tokens times prices', () => {
   assert.equal(callCost({ prompt_tokens: 1000, completion_tokens: 500 }, { prompt: '0.000001', completion: '0.000005' }), 0.0035);
   assert.equal(callCost(null, null), 0);
 });
+
+test('a model still reasoning has started, so it is not given up on', async (t) => {
+  assert.equal(parseSSE('data: {"choices":[{"delta":{"reasoning":"Hm"}}]}\n').thinking, true);
+  assert.equal(parseSSE('data: {"choices":[{"delta":{"content":"","reasoning":null}}]}\n').thinking, false);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const enc = new TextEncoder();
+  // First chunk at once, the answer after the limit
+  const slow = (first) => async (url, { signal }) => new Response(new ReadableStream({
+    start(c) {
+      signal.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+      c.enqueue(enc.encode(first));
+      setTimeout(() => { if (!signal.aborted) { c.enqueue(enc.encode(sse('done'))); c.close(); } }, 60000);
+    }
+  }));
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  const ask = async (first) => {
+    const p = askRoute([step('slow')], [], { fetchImpl: slow(first) }).then(r => r.text, e => e.message);
+    await settle();
+    t.mock.timers.tick(30000);
+    await settle();
+    t.mock.timers.tick(30000);
+    return p;
+  };
+  assert.equal(await ask('data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\n'), 'done');
+  assert.match(await ask(': keep-alive\n\n'), /no answer in time/);
+});
+
+test('a model that goes silent partway through its answer is given up on', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const enc = new TextEncoder();
+  const { impl } = fakeFetch({ next: sse('whole answer') });
+  const calls = async (url, init) => (JSON.parse(init.body).model === 'next' ? impl(url, init) : new Response(new ReadableStream({
+    start(c) {
+      init.signal.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError')));
+      c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"half"}}]}\n\n'));
+    }
+  })));
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  const p = askRoute([step('stuck'), step('next')], [], { fetchImpl: calls });
+  await settle();
+  t.mock.timers.tick(39000);
+  await settle();
+  t.mock.timers.tick(2000);
+  assert.equal((await p).text, 'whole answer');
+});

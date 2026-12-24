@@ -22,7 +22,6 @@ async function startReview(page) {
   await page.evaluate(async () => {
     const p = window.__panel;
     await p.startReview();
-    p._folderReview = true;
     await p.showChanges();
     document.querySelector('[data-wk="review"][data-base="head"]').click();
   });
@@ -231,7 +230,7 @@ test('saved walks make room for themselves: the ones unused longest go, and only
       // A few old walks and little else: nothing goes
       await chrome.storage.local.set({ 'walk:o/r:a.js': walk(200), 'journey:o/r': { path: [], pad } });
       await p.pruneWalks();
-      const light = Object.keys(await chrome.storage.local.get(null)).length;
+      const light = Object.keys(await chrome.storage.local.get(null)).filter(k => /^(walk|journey):/.test(k)).length;
       // 20 walks unused for 200 days and 40 recent ones, about 7.2 MB
       const many = {};
       for (let k = 0; k < 20; k++) many[`walk:o/r:old${k}.js`] = walk(200 + k);
@@ -415,7 +414,7 @@ test('the bar shows as many actions as the panel is wide, and ⋯ holds the rest
     }));
     const narrow = await split();
     assert.deepEqual(narrow.bar, ['Explain', 'Type', 'Quiz', 'Lines']);
-    assert.deepEqual(narrow.menu, ['Find bugs', 'Better ways', 'How to test it']);
+    assert.deepEqual(narrow.menu, ['Find bugs', 'Improve it', 'How to test it']);
     assert.equal(narrow.more, true);
     // Wide enough for all of them: no ⋯
     await page.setViewportSize({ width: 800, height: 700 });

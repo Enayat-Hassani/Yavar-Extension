@@ -16,6 +16,15 @@ test('parses repo, blob with lines, tree, PR and commit URLs', () => {
   assert.equal(parseGitHubUrl('https://github.com/a/b/pull/42/files').number, 42);
   assert.equal(parseGitHubUrl('https://github.com/a/b/commit/abc1234').sha, 'abc1234');
   assert.equal(parseGitHubUrl('https://github.com/a/b.git').repo, 'b');
+  // One commit inside a pull request, an issue, and two branches side by side
+  const inPull = parseGitHubUrl('https://github.com/a/b/pull/42/commits/abc1234def');
+  assert.deepEqual([inPull.kind, inPull.sha], ['commit', 'abc1234def']);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/issues/9').number, 9);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/issues').kind, 'other');
+  const cmp = parseGitHubUrl('https://github.com/a/b/compare/main...feat/x');
+  assert.deepEqual([cmp.kind, cmp.base, cmp.head], ['compare', 'main', 'feat/x']);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/compare/v1.0..v1.2').head, 'v1.2');
+  assert.equal(parseGitHubUrl('https://github.com/a/b/compare/main...someone:fix').kind, 'other');
   assert.equal(parseGitHubUrl('https://github.com/settings/profile'), null);
   assert.equal(parseGitHubUrl('https://gitlab.com/a/b'), null);
 });
@@ -180,4 +189,14 @@ test('the files an answer asks for are real, readable and not secret', async () 
   assert.match(all, /deep\/\n\s+b\.js/);
   assert.match(all, /lib\/\n\s+c\.js/);
   assert.doesNotMatch(outlineTree(['src/a.js', 'lib/c.js'], ['src/a.js'], 50), /c\.js/);
+});
+
+import { changeOf } from '../src/utils/github.js';
+
+test('a change on GitHub has one name, address and place to keep it', () => {
+  assert.equal(changeOf({ kind: 'pull', number: 7 }).ref, 'refs/pull/7/head');
+  assert.equal(changeOf({ kind: 'commit', sha: 'abc1234def' }).label, 'Commit abc1234');
+  const c = changeOf({ kind: 'compare', base: 'main', head: 'feat/x' });
+  assert.deepEqual([c.page, c.ref, c.moves], ['compare/main...feat/x', 'feat/x', true]);
+  assert.equal(changeOf({ kind: 'issue', number: 9 }), null);
 });
