@@ -809,7 +809,7 @@ class YavarSidePanel {
     if (!this._bridgeReady) this._chatQueue = [];   // not sent yet, and now it won't be
     if (this._apiAbort) { this._apiAbort.abort(); return; }
     this.postToChat({ action: 'STOP_WATCH' });
-    this.cancelChatRequests('stopped');
+    this.cancelChatRequests('stopped', 'stopped');
   }
 
   setBusy(busy) {
@@ -890,16 +890,21 @@ class YavarSidePanel {
     this.notificationText.textContent = text;
     this.notificationBar.classList.toggle('is-problem', problem);
     this.notificationBar.classList.remove('hidden');
-    // Above the message box or a sheet's dock, so it covers neither them nor the header
-    const under = [...document.querySelectorAll('.sheet:not(.hidden)')].at(-1)?.querySelector('.wk-dock')
-      || (document.querySelector('.sheet:not(.hidden)') || this._view !== 'app' ? null : document.querySelector('.composer'));
-    this.notificationBar.style.bottom = `${(under?.offsetHeight || 0) + 14}px`;
+    this.placeNotification();
     this.notificationUndo.hidden = !undo;
     this._undo = undo;
 
     // Restart the timer so a newer message isn't hidden by an older one's timeout
     clearTimeout(this._notificationTimer);
     this._notificationTimer = setTimeout(() => this.hideNotification(), undo ? 10000 : problem ? 7000 : 4000);
+  }
+
+  // Above the message box or a sheet's dock, so it covers neither them nor
+  // the header; placed again when a sheet opens or closes (setupSheets)
+  placeNotification() {
+    const under = [...document.querySelectorAll('.sheet:not(.hidden)')].at(-1)?.querySelector('.wk-dock')
+      || (document.querySelector('.sheet:not(.hidden)') || this._view !== 'app' ? null : document.querySelector('.composer'));
+    this.notificationBar.style.bottom = `${(under?.offsetHeight || 0) + 14}px`;
   }
 
   // Something didn't work: marked, and up longer

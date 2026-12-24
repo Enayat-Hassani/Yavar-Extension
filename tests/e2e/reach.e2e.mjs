@@ -150,3 +150,20 @@ for (const theme of ['light', 'dark']) {
     } finally { await b.close(); }
   });
 }
+
+test('a message shown over a sheet stays clear of the message box once the sheet closes', async () => {
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');
+    await page.evaluate(() => { const p = window.__panel; p.openLibrary('answers'); p.showNotification('Deleted', { undo() {} }); });
+    await wait(page, 400);
+    await page.focus('#history-search');
+    await page.keyboard.press('Escape');
+    await wait(page, 400);
+    assert.equal(await page.evaluate(() => {
+      const bar = window.__panel.notificationBar.getBoundingClientRect();
+      return bar.height > 0 && bar.bottom <= document.querySelector('.composer').getBoundingClientRect().top;
+    }), true);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});

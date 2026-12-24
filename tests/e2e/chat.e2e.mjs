@@ -1,0 +1,107 @@
+// Asking through the chat site, end to end: the panel, the frame and Yavar's
+// script in it, against a stand-in page (fakechat.mjs).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { launch } from './harness.mjs';
+import { fakeChat } from './fakechat.mjs';
+
+const start = async (how) => {
+  const b = await launch();
+  const chat = await fakeChat(b.ctx, how);
+  return { b, chat, page: await b.open('sidepanel.html') };
+};
+const ask = (page, q) => page.evaluate((q) => { window.__ask = window.__panel.askInThread({ title: 'Yavar', label: q, prompt: q }); }, q);
+const asked = (page) => page.evaluate(async () => {
+  await window.__ask;
+  const card = [...document.querySelectorAll('.answer-card')].pop();
+  return { status: card.querySelector('.answer-status').textContent, body: card.querySelector('.answer-body').textContent.trim(),
+    failed: card.classList.contains('is-failed'), acts: [...card.querySelectorAll('.answer-chip')].map(x => x.textContent) };
+});
+
+test('a question goes through the chat page, says what is happening, and its answer comes back once', async () => {
+  const { b, chat, page } = await start({ think: 1500 });
+  try {
+    await page.evaluate(() => {
+      window.__said = [];
+      new MutationObserver(() => {
+        const t = document.querySelector('.answer-status')?.textContent;
+        if (t && window.__said.at(-1) !== t) window.__said.push(t);
+      }).observe(document.getElementById('app-view'), { childList: true, subtree: true, characterData: true });
+    });
+    await ask(page, 'one');
+    assert.deepEqual(await asked(page), { status: '', body: 'It works like this.', failed: false, acts: ['Open in chat'] });
+    assert.deepEqual(await page.evaluate(() => window.__said), ['Opening ChatGPT…', 'Sending…', 'Thinking…']);
+    await ask(page, 'two');
+    assert.equal((await asked(page)).body, 'It works like this.');
+    assert.deepEqual(chat.got, ['one', 'two']);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('a long think is waited for, even when the stop button is not one Yavar knows', async () => {
+  const { b, page } = await start({ mode: 'quiet', think: 25000 });
+  try {
+    await ask(page, 'hard one');
+    assert.equal((await asked(page)).body, 'It works like this.');
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('a usage limit is told in the site\'s words, not asked again, and another AI can take over', async () => {
+  const { b, chat, page } = await start({ mode: 'limit' });
+  try {
+    await ask(page, 'why?');
+    const r = await asked(page);
+    assert.equal(r.failed, true);
+    assert.match(r.status, /ChatGPT says: "You've hit your limit/);
+    assert.deepEqual(r.acts, ['Show ChatGPT', 'Ask Gemini instead']);
+    // A walk's request doesn't repeat itself to a chat that has said no
+    const why = await page.evaluate(async () => {
+      const p = window.__panel;
+      p.maySendElsewhere = async () => false;
+      try { await p.askForJson('json please', { parse: () => null, topic: 'read:o/r' }); } catch (e) { return e.message; }
+    });
+    assert.match(why, /You've hit your limit/);
+    assert.deepEqual(chat.got, ['why?', 'json please']);
+    await page.evaluate(() => document.querySelector('[data-ans="elsewhere"]').click());
+    assert.equal(await page.evaluate(() => window.__panel.currentModelId), 'gemini');
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('Stop keeps what was written and stops the site too', async () => {
+  const { b, chat, page } = await start({ reply: 'word '.repeat(200).trim() });
+  try {
+    await ask(page, 'long one');
+    await page.waitForFunction(() => /word word/.test(document.querySelector('.answer-body')?.textContent || ''), null, { polling: 100 });
+    await page.evaluate(() => window.__panel.stopThread());
+    const r = await asked(page);
+    assert.equal(r.status, 'Stopped');
+    assert.equal(r.failed, false);
+    assert.match(r.body, /^word word/);
+    for (let t = 0; t < 30 && !chat.stopped; t++) await page.waitForTimeout(100);
+    assert.equal(chat.stopped, 1);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('a signed-out chat says so, and a message left unsent does not run into the next', async () => {
+  const { b, chat, page } = await start({ mode: 'signin' });
+  try {
+    await ask(page, 'first');
+    assert.match((await asked(page)).status, /asks you to sign in/);
+    // Signed in, but the button stays off; then all is well
+    chat.mode = 'stuck';
+    await ask(page, 'second');
+    await page.waitForFunction(() => [...document.querySelectorAll('.answer-status')].pop().textContent === 'Sending…', null, { polling: 100 });
+    await page.waitForTimeout(3000);
+    await page.evaluate(() => window.__panel.stopThread());
+    await asked(page);
+    chat.mode = 'ok';
+    await ask(page, 'third');
+    assert.equal((await asked(page)).body, 'It works like this.');
+    assert.deepEqual(chat.got, ['third']);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});

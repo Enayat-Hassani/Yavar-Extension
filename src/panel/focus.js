@@ -13,6 +13,7 @@ export class FocusPart {
     let open = null;
     document.addEventListener('focusin', (e) => { if (!e.target.closest('.sheet')) opener = e.target; });
     const update = () => {
+      this.placeNotification();
       const now = this._sheets.filter(s => !s.classList.contains('hidden')).at(-1) || null;
       if (now === open) return;
       if (now) {

@@ -153,7 +153,7 @@ test('stopped before the chat is ready, a question is never sent', async () => {
       return { took: took < 500, busy: p.threadBusy(), status: document.querySelector('.answer-status').textContent,
         sent: window.__posted.filter(a => /SUBMIT|WATCH_FOR/.test(a)), queued: (p._chatQueue || []).length };
     });
-    assert.deepEqual(r, { took: true, busy: false, status: '⚠️ stopped', sent: [], queued: 0 });
+    assert.deepEqual(r, { took: true, busy: false, status: 'Stopped', sent: [], queued: 0 });
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });

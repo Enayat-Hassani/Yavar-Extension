@@ -2589,3 +2589,10 @@ button.lens-item:focus-visible {
 .jr-sends summary { width: fit-content; min-height: 24px; cursor: pointer; }
 .jr-sends summary:hover { color: var(--text-primary); }
 .jr-sends ul { margin: var(--sp-2) 0 0; padding: 0; list-style: none; line-height: 1.9; }
+
+/* A failed answer: the reason on its own line, its ways on together below */
+.answer-card.is-failed .answer-head { flex-wrap: wrap; }
+.answer-card.is-failed .answer-status { flex-basis: 100%; display: block; font-size: var(--fs-md); font-weight: 400; line-height: 1.5; }
+.answer-card:is(.is-failed, .is-stopped) .answer-foot { justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-2); }
+.answer-card.is-failed .answer-chip { margin-left: 0; }
+.answer-card.is-failed .answer-body:empty { display: none; }
