@@ -446,9 +446,16 @@ class YavarSidePanel {
         { id: 'pick_repo', icon: icon('book'), name: 'Files from this repository', desc: repo || 'Open a GitHub repository in your tab', disabled: !gh },
         { id: 'pick_local', icon: icon('folder'), name: 'Files from a folder', desc: 'A project on this computer' },
         { id: 'attach_page', icon: icon(video ? 'video' : 'file'), name: video ? "This video's transcript" : 'This page', desc: usable ? (video ? 'The captions of the video in your tab' : 'The text of the page in your tab') : 'Open a web page in your tab', disabled: !usable },
+        { id: 'choose_tab', icon: icon('layers'), name: 'Another open tab', desc: 'Add several pages to compare them' },
         { id: 'screenshot_attach', icon: icon('shot'), name: 'Screenshot', desc: usable ? 'Select an area of the page' : 'Open a web page in your tab', disabled: !usable },
         { id: 'prompts', icon: icon('sparkle'), name: 'Use a prompt', desc: 'Wrap your message in one of your templates' }
       ];
+    }
+    if (kind === 'tabs') {
+      return (this._openTabs || []).map(t => {
+        const host = new URL(t.url).hostname.replace(/^www\./, '');
+        return { id: `tab:${t.id}`, icon: icon('file'), name: t.title || host, desc: t.discarded ? `${host} · asleep, open it first` : host, disabled: !!t.discarded };
+      });
     }
     if (kind === 'prompts') {
       // A template that is only {{selection}} would leave your message as it is
@@ -518,7 +525,7 @@ class YavarSidePanel {
     anchor.setAttribute('aria-expanded', 'true');
     this._cmd = null;
     menu.dataset.kind = kind;
-    const title = { add: 'Add to message', prompts: 'Use a prompt', more: '', models: '' }[kind];
+    const title = { add: 'Add to message', prompts: 'Use a prompt', tabs: 'Add an open tab', more: '', models: '' }[kind];
     const head = document.getElementById('tool-menu-title');
     head.textContent = title;
     head.hidden = !title;
@@ -549,6 +556,11 @@ class YavarSidePanel {
   runTool(id) {
     if (id.startsWith('resume:')) { this.resumeReading(id.slice(7)); return; }
     if (id.startsWith('tpl:')) { this.applyTemplate(id.slice(4)); return; }
+    if (id.startsWith('tab:')) {
+      const tab = this._openTabs?.find(t => t.id === Number(id.slice(4)));
+      if (tab) this.attachActivePage(tab);
+      return;
+    }
     if (id.startsWith('model:')) {
       // From API back to the chat site already open: still a switch for the conversation
       const sameSite = this.answerWith === 'api' && id.slice(6) === this.currentModelId;
@@ -562,6 +574,7 @@ class YavarSidePanel {
       changes: () => this.openChanges(),
       add_page: () => this.attachActivePage(),
       attach_page: () => this.attachActivePage(),
+      choose_tab: () => this.chooseTab(),
       attach_file: () => this.quickAddActiveFile('add'),
       summarize_page: () => this.summarizeActivePage(),
       walk_file: () => this.walkActiveFile(),

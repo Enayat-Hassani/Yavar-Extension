@@ -439,7 +439,7 @@ class YavarContentHandler {
       // Only gather the context the template actually references
       const vars = varsInTemplate(tpl.body);
       const ctx = { selection: this.currentText };
-      if (vars.includes('page')) ctx.page = this.getReadablePageText();
+      if (vars.includes('page')) ctx.page = globalThis.YavarPageCore.readPage(12000).text;
       if (vars.includes('url')) ctx.url = window.location.href;
       if (vars.includes('title')) ctx.title = document.title;
 
@@ -474,27 +474,6 @@ class YavarContentHandler {
     return `(${lines}\`${path}\` in ${m[1]}/${m[2]})`;
   }
 
-  // Best-effort readable text of the live page (mirror of the sidepanel's htmlToText).
-  getReadablePageText(maxChars = 12000) {
-    try {
-      const root = document.querySelector('article') || document.querySelector('main') || document.body;
-      if (!root) return '';
-      const clone = root.cloneNode(true);
-      clone.querySelectorAll('script,style,noscript,svg,iframe,nav,footer,header,form,button,aside').forEach(el => el.remove());
-      let text = (clone.innerText || clone.textContent || '')
-        .replace(/[ \t]+/g, ' ')
-        .replace(/\n[ \t]+/g, '\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-      const title = document.title ? `# ${document.title}\n\n` : '';
-      text = title + text;
-      if (text.length > maxChars) text = text.slice(0, maxChars) + '\n… [truncated]';
-      return text;
-    } catch (e) {
-      return '';
-    }
-  }
-
   // Briefly replace the pill with a short message (used for errors).
   showButtonFeedback(templateId, message) {
     if (!this.floatingMenu) return;
@@ -526,18 +505,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'get_selection') {
     const selection = window.getSelection().toString();
     sendResponse({ selection });
-    return true;
-  }
-  if (request.action === 'get_page_text') {
-    try {
-      const handler = window.__yavarHandler;
-      const text = handler
-        ? handler.getReadablePageText(request.maxChars || 40000)
-        : (document.body?.innerText || '').slice(0, request.maxChars || 40000);
-      sendResponse({ text, title: document.title, url: window.location.href });
-    } catch (e) {
-      sendResponse({ text: '', title: document.title, url: window.location.href, error: e.message });
-    }
     return true;
   }
 });

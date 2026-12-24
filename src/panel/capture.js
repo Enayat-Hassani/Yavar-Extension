@@ -129,8 +129,8 @@ export class CapturePart {
     this._lastCapturedEntry = entry;
 
 
-    const note = data.generating ? ' (still generating — may be partial)' : '';
-    this.showNotification('💾 Answer saved to history' + note);
+    const note = data.generating ? ' (still being written, may be partial)' : '';
+    this.showNotification('Answer saved' + note);
 
     if (this.historyPanel && !this.historyPanel.classList.contains('hidden')) {
       this.renderHistory();

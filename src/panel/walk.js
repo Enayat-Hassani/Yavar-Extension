@@ -1178,7 +1178,7 @@ export class WalkPart {
   async explainDiff(gh) {
     const of = changeOf(gh);
     const label = of.what;
-    this.showNotification(`🔀 Fetching the ${label} diff…`);
+    this.showNotification(`Fetching the ${label} diff…`);
     try {
       const diff = await this.fetchDiff(gh);
       if (!diff.trim()) throw new Error('the diff is empty');
@@ -1204,7 +1204,7 @@ export class WalkPart {
         prompt,
         attachments: [{ filename: fname, content: body, mime: 'text/plain' }]
       });
-      this.showNotification(`🔀 Sent the ${label} diff (${files} file${files === 1 ? '' : 's'}, ~${formatCount(estimateTokens(body.length))} tokens)`);
+      this.showNotification(`Sent the ${label} diff (${files} file${files === 1 ? '' : 's'}, ~${formatCount(estimateTokens(body.length))} tokens)`);
     } catch (e) {
       this.showProblem('Could not get the diff: ' + e.message);
     }

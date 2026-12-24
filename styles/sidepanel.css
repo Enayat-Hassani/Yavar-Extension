@@ -1650,6 +1650,9 @@ button.lens-item:focus-visible {
 .model-mark[data-model="gemini"] { background: var(--brand-gemini); }
 .model-mark.is-plain { color: var(--text-primary); background: var(--bg-tertiary); }
 .tool-menu[data-kind="models"] { width: 248px; }
+.tool-menu[data-kind="tabs"] { max-height: 60vh; overflow-y: auto; }
+.tool-menu[data-kind="tabs"] .lens-text { min-width: 0; }
+.tool-menu[data-kind="tabs"] .lens-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-menu[data-kind="models"] .lens-emoji { display: inline-flex; }
 .lens-item[aria-checked="true"] .lens-name { font-weight: 600; }
 .lens-check { margin-left: auto; flex-shrink: 0; color: var(--accent-ink); }

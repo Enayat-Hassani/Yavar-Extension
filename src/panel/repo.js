@@ -603,7 +603,7 @@ export class RepoPart {
     this._sendingFiles = true;
     const { repo } = this.repoTree;
     const repoName = this.repoDisplayName();
-    this.showNotification(`📄 Reading ${paths.length === 1 ? paths[0].split('/').pop() : paths.length + ' files'}…`);
+    this.showNotification(`Reading ${paths.length === 1 ? paths[0].split('/').pop() : paths.length + ' files'}…`);
 
     try {
       let files = await this.fetchRepoFilesMany(paths);

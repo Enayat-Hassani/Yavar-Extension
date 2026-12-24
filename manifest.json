@@ -54,6 +54,7 @@
       ],
       "js": [
         "src/utils/template-core.js",
+        "src/utils/page-core.js",
         "src/content.js"
       ],
       "css": [

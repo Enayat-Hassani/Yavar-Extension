@@ -80,7 +80,7 @@ export const CommandHandler = {
             z-index: 2147483647;
             box-shadow: 0 4px 12px rgba(0,0,0,0.3);
           `;
-          notification.textContent = '⚠️ Open a GitHub repository to use this feature';
+          notification.textContent = 'Open a GitHub repository to use this feature';
           document.body.appendChild(notification);
           setTimeout(() => notification.remove(), 3000);
         }

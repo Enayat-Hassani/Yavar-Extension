@@ -45,46 +45,36 @@ export class TabPart {
     this.renderHome();
   }
 
-  // Read the active tab's readable page text. Injects a reader on demand so it
-  // works even when the content script isn't loaded in that tab yet (e.g. the
-  // tab was open before the extension was reloaded); falls back to messaging.
-  async getActivePageText(maxChars = 40000) {
-    const [tab] = await this.getActiveTabs();
-    if (!tab?.id) throw new Error('No active tab');
-
-    // Primary: inject the extractor directly (no content script required)
+  // The page in the active tab, or in `tab`, as Markdown (utils/page-core.js),
+  // put into the page first: a tab opened before Yavar was doesn't have it.
+  // `plain`: without Markdown's marks.
+  async getActivePageText(maxChars = 40000, { tab = null, plain = false } = {}) {
+    const from = tab || (await this.getActiveTabs())[0];
+    if (!from?.id) throw new Error('No active tab');
+    const target = { tabId: from.id };
+    let read = null;
     try {
-      const [res] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: (max) => {
-          try {
-            const root = document.querySelector('article') || document.querySelector('main') || document.body;
-            if (!root) return { text: '', title: document.title, url: location.href };
-            const clone = root.cloneNode(true);
-            clone.querySelectorAll('script,style,noscript,svg,iframe,nav,footer,header,form,button,aside').forEach(el => el.remove());
-            let text = (clone.innerText || clone.textContent || '')
-              .replace(/[ \t]+/g, ' ')
-              .replace(/\n[ \t]+/g, '\n')
-              .replace(/\n{3,}/g, '\n\n')
-              .trim();
-            if (document.title) text = '# ' + document.title + '\n\n' + text;
-            if (text.length > max) text = text.slice(0, max) + '\n… [truncated]';
-            return { text, title: document.title, url: location.href };
-          } catch (e) {
-            return { text: '', title: document.title, url: location.href };
-          }
-        },
-        args: [maxChars]
-      });
-      const r = res?.result;
-      if (r && r.text) return { text: r.text, title: r.title || tab.title || 'page', url: r.url || tab.url || '' };
-    } catch (e) { /* fall through to messaging */ }
+      await chrome.scripting.executeScript({ target, files: ['src/utils/page-core.js'] });
+      const [res] = await chrome.scripting.executeScript({ target, args: [maxChars, plain],
+        func: (max, plain) => globalThis.YavarPageCore.readPage(max, { plain }) });
+      read = res?.result;
+    } catch (e) { /* a page Chrome keeps extensions out of */ }
+    if (!read?.text) throw new Error('Could not read this page (try reloading the tab)');
+    return { text: read.text, title: read.title || from.title || 'page', url: read.url || from.url || '' };
+  }
 
-    // Fallback: ask the content script (if present)
-    const res = await chrome.tabs.sendMessage(tab.id, { action: 'get_page_text', maxChars }).catch(() => null);
-    if (res && res.text) return { text: res.text, title: res.title || tab.title || 'page', url: res.url || tab.url || '' };
+  // The other pages open in this window, for + → Another open tab
+  async loadOpenTabs() {
+    const [active] = await this.getActiveTabs();
+    if (!active) return [];
+    const tabs = await chrome.tabs.query({ windowId: active.windowId });
+    return (this._openTabs = tabs.filter(t => t.id !== active.id && /^https?:/.test(t.url || ''))
+      .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0)).slice(0, 20));
+  }
 
-    throw new Error('Could not read this page (try reloading the tab)');
+  async chooseTab() {
+    if (!(await this.loadOpenTabs()).length) { this.showNotification('No other web page is open in this window'); return; }
+    this.toggleToolMenu('tabs', document.getElementById('composer-add'));
   }
 
   // Read the active YouTube tab's transcript. Injects into the page's MAIN world
