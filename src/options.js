@@ -1,5 +1,6 @@
 // Options Page - the one place for Yavar's settings
 
+import { escapeHtml } from './utils/html.js';
 import { collect, merge, summary } from './utils/backup.js';
 import { loadTemplates, saveTemplates, DEFAULT_TEMPLATES } from './utils/templates.js';
 import { loadModels } from './utils/models.js';
@@ -171,10 +172,8 @@ class OptionsPage {
       this.persistCoach();
     });
     this.templatesList?.addEventListener('change', (e) => this.handleTemplateEdit(e));
-    // Don't lose a debounced template edit when the tab closes
-    window.addEventListener('pagehide', () => {
-      if (this._persistTimer) this.persistTemplates();
-    });
+    // Don't lose the last edit when the tab closes
+    window.addEventListener('pagehide', () => this.saveWaiting());
     this.templatesList?.addEventListener('click', (e) => {
       const del = e.target.closest('[data-del]');
       if (del) this.deleteTemplate(parseInt(del.dataset.del, 10));
@@ -580,14 +579,16 @@ class OptionsPage {
           if (typeof body === 'string' && body.trim() && !lacksAttempt(body)) prompts[s.id] = body;
         }
         this.coach = { about: typeof parsed.coach.about === 'string' ? parsed.coach.about : '', prompts };
-        await this.persistCoach();
+        this.persistCoach();
+        await this.saveWaiting();
         this.renderCoach();
       }
 
       if (parsed.yavarExport && parsed.review && typeof parsed.review === 'object') {
         this.review = Object.fromEntries(editableIntents().map(s => [s.id, parsed.review[s.id]])
           .filter(([, body]) => typeof body === 'string' && body.trim()));
-        await this.persistReview();
+        this.persistReview();
+        await this.saveWaiting();
         this.renderReview();
       }
 
@@ -670,8 +671,7 @@ class OptionsPage {
 
     // Debounced: every keystroke would otherwise be a storage.sync write, and
     // sync allows only ~120 writes per minute.
-    clearTimeout(this._persistTimer);
-    this._persistTimer = setTimeout(() => this.persistTemplates(), 400);
+    this.saveSoon('templates', () => saveTemplates(this.templates));
   }
 
   addTemplate() {
@@ -704,15 +704,8 @@ class OptionsPage {
     this.renderTemplates();
   }
 
-  async persistTemplates() {
-    clearTimeout(this._persistTimer);
-    try {
-      await saveTemplates(this.templates);
-    } catch (error) {
-      console.error('[Yavar] Failed to save templates:', error);
-      // Most likely the 8 KB per-item sync quota: templates are stored together
-      this.showToast(/quota/i.test(error.message) ? 'Templates too large to sync - shorten a prompt' : 'Could not save templates', true);
-    }
+  persistTemplates() {
+    return this.saveNow('templates', () => saveTemplates(this.templates));
   }
 
   // ===== Pages =====
@@ -756,18 +749,30 @@ class OptionsPage {
   }
 
   persistReview() {
-    clearTimeout(this._reviewTimer);
-    return new Promise((resolve) => {
-      this._reviewTimer = setTimeout(async () => {
-        try {
-          await chrome.storage.sync.set({ [PROMPTS_KEY]: this.review });
-        } catch (error) {
-          console.error('[Yavar] Failed to save the prompts:', error);
-          this.showToast('Could not save the prompts', true);
-        }
-        resolve();
-      }, 400);
-    });
+    return this.saveSoon('prompts', () => chrome.storage.sync.set({ [PROMPTS_KEY]: this.review }));
+  }
+
+  // Saved once typing pauses: storage.sync allows about 120 writes a minute.
+  // What still waits when the page closes is saved then (saveWaiting).
+  saveSoon(what, write) {
+    this._saves = this._saves || new Map();
+    clearTimeout(this._saves.get(what)?.timer);
+    this._saves.set(what, { write, timer: setTimeout(() => this.saveNow(what, write), 400) });
+  }
+
+  async saveNow(what, write) {
+    clearTimeout(this._saves?.get(what)?.timer);
+    this._saves?.delete(what);
+    try {
+      await write();
+    } catch (error) {
+      console.error(`[Yavar] Failed to save the ${what}:`, error);
+      this.showToast(/quota/i.test(error.message) ? `The ${what} are too large to sync: shorten one` : `Could not save the ${what}`, true);
+    }
+  }
+
+  saveWaiting() {
+    return Promise.all([...(this._saves || [])].map(([what, { write }]) => this.saveNow(what, write)));
   }
 
   // ===== IELTS coach =====
@@ -809,27 +814,12 @@ class OptionsPage {
     this.renderCoach();
   }
 
-  // Debounced: storage.sync allows about 120 writes a minute
   persistCoach() {
-    clearTimeout(this._coachTimer);
-    return new Promise((resolve) => {
-      this._coachTimer = setTimeout(async () => {
-        try {
-          await chrome.storage.sync.set({ [COACH_KEY]: this.coach });
-        } catch (error) {
-          console.error('[Yavar] Failed to save the coach prompts:', error);
-          this.showToast(/quota/i.test(error.message) ? 'Coach prompts too large to sync - shorten one' : 'Could not save the coach prompts', true);
-        }
-        resolve();
-      }, 400);
-    });
+    return this.saveSoon('coach prompts', () => chrome.storage.sync.set({ [COACH_KEY]: this.coach }));
   }
 
   escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text == null ? '' : String(text);
-    // innerHTML escapes &, <, > but not quotes — escape them too for attribute safety
-    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    return escapeHtml(text);
   }
 }
 

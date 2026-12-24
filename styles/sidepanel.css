@@ -457,6 +457,7 @@ html, body {
 /* The Library's two tabs, Saved answers and Notes, in each sheet's header */
 .lib-tabs { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg-secondary); border-radius: var(--r-md); }
 .lib-tabs button {
+  white-space: nowrap;
   padding: 4px 10px;
   font: inherit;
   font-size: var(--fs-base);
@@ -506,6 +507,8 @@ html, body {
 
 
 .history-item {
+  content-visibility: auto;       /* what's scrolled away isn't laid out */
+  contain-intrinsic-size: auto 220px;
   background: var(--surface-soft);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
@@ -670,7 +673,6 @@ html, body {
   line-height: 1.5;
 }
 
-.sheet-intro p { margin-bottom: 12px; color: var(--text-primary); }
 
 .sheet-body code {
   padding: 1px 6px;
@@ -2531,7 +2533,6 @@ button.lens-item:focus-visible {
 .jr-also { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; font-size: var(--fs-sm); color: var(--text-secondary); }
 
 /* The reading map's first screen: its two ways to start */
-.jr-start { justify-content: space-between; align-items: center; margin-top: 12px; }
 .jr-file.is-missing { color: var(--text-secondary); border-style: dashed; cursor: default; }
 .jr-file.is-missing:hover { background: none; }
 
@@ -2562,3 +2563,15 @@ button.lens-item:focus-visible {
   background: var(--danger);
 }
 .notification-bar .notification-content { display: flex; align-items: center; gap: 10px; }
+
+/* Empty notes say what they're for (this CodeMirror has no placeholder) */
+#notes-editor.is-empty::after {
+  content: 'Write here, or press → Notes on an answer to keep it. Saved as you type.';
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 16px 14px;            /* where the first line will be */
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  pointer-events: none;
+}

@@ -1,6 +1,8 @@
 // The notes scratchpad.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
+import { loadCodeMirror } from '../utils/codeEditor.js';
+
 export class NotesPart {
   // Reading and appending take turns, so an answer added while the notes are
   // still loading isn't overwritten by them
@@ -9,30 +11,37 @@ export class NotesPart {
     return this._notesTurn;
   }
 
-  // Append a captured answer to the Notes doc. With the notes closed the
-  // editor may be empty or behind what's stored, so they're read first.
-  // Resolves to whether it was saved.
+  // Append a captured answer to the Notes doc: in the editor while the notes
+  // are open, else straight to what's stored. Resolves to whether it was saved.
   appendToNotes(entry) {
     return this.notesTurn(async () => {
-      if (!this.notesOpen || !this._notesReady) await this.readNotes();
-      if (!this._notesReady) {
+      if (this.notesOpen && this._notesReady) {
+        this.cmEditor.setValue(this.withNote(this.cmEditor.getValue(), entry));
+        return this.saveNotes();
+      }
+      let stored;
+      try {
+        stored = (await chrome.storage.local.get('yavarNotes')).yavarNotes || '';
+      } catch (e) {
         this.showProblem("Your notes couldn't be read, so nothing was added");
         return false;
       }
-      return this.appendNote(entry);
+      return this.writeNotes(this.withNote(stored, entry));
     });
   }
 
-  appendNote(entry) {
+  // The notes with an answer added at the end
+  withNote(current, entry) {
     const stamp = new Date(entry.ts).toLocaleString();
     const promptBlock = entry.prompt ? `**Prompt:** ${entry.prompt}\n\n` : '';
     const block = `\n\n---\n### ${entry.platform} · ${stamp}\n${promptBlock}${entry.answer || ''}\n`;
-    const current = this.cmEditor.getValue();
-    this.cmEditor.setValue(current ? current + block : block.trimStart());
-    return this.saveNotes();
+    return current ? current + block : block.trimStart();
   }
 
-  initCodeMirror() {
+  // The editor, made the first time the notes open
+  async notesEditor() {
+    if (this.cmEditor) return this.cmEditor;
+    const CodeMirror = await loadCodeMirror();
     this.cmEditor = CodeMirror(this.notesEditorContainer, {
       mode: null,
       theme: 'yavar',
@@ -40,11 +49,13 @@ export class NotesPart {
       lineWrapping: true,
       tabSize: 2,
       indentWithTabs: false,
-      placeholder: 'Write notes, code snippets, ideas...',
       autofocus: false
     });
+    const empty = () => this.notesEditorContainer.classList.toggle('is-empty', !this.cmEditor.getValue());
+    this.cmEditor.on('change', empty);
+    empty();
     this.cmEditor.on('change', () => { if (!this._notesSyncing) this.saveNotes(); });
-    this._notesBy = { id: crypto.randomUUID(), n: 0 };
+    return this.cmEditor;
   }
 
   toggleNotes() {
@@ -54,9 +65,11 @@ export class NotesPart {
       this._libTab = 'notes';
       this.historyPanel?.classList.add('hidden');
       this.notesPanel.classList.remove('hidden');
-      this.loadNotes();
-      this.cmEditor.refresh();
-      this.cmEditor.focus();
+      this.loadNotes().then(() => {
+        if (!this.notesOpen || !this.cmEditor) return;
+        this.cmEditor.refresh();
+        this.cmEditor.focus();
+      });
     } else {
       this.notesPanel.classList.add('hidden');
       this.saveNotes();
@@ -72,10 +85,14 @@ export class NotesPart {
     this._notesReady = false;
     try {
       const { yavarNotes } = await chrome.storage.local.get('yavarNotes');
-      this.cmEditor.setValue(yavarNotes || '');
+      const editor = await this.notesEditor();
+      this._notesSyncing = true;   // shown, not written: nothing to save
+      editor.setValue(yavarNotes || '');
+      this._notesSyncing = false;
       this._notesReady = true;
     } catch (e) {
       console.error('[Yavar] Failed to load notes:', e);
+      this.showProblem("Your notes couldn't be opened. Close them and try again");
     }
   }
 
@@ -84,7 +101,7 @@ export class NotesPart {
   onNotesChanged(changes) {
     if (!changes.yavarNotes || !this._notesReady) return;
     const by = changes.yavarNotesBy?.newValue;
-    if (by?.id === this._notesBy.id && by.n !== this._notesBy.n) return;   // more of this window's typing is on its way
+    if (this._notesBy && by?.id === this._notesBy.id && by.n !== this._notesBy.n) return;   // more of this window's typing is on its way
     const text = changes.yavarNotes.newValue || '';
     if (text === this.cmEditor.getValue()) return;
     const cursor = this.cmEditor.getCursor();
@@ -97,11 +114,14 @@ export class NotesPart {
   }
 
   async saveNotes() {
-    if (!this._notesReady) return false;
+    return this._notesReady ? this.writeNotes(this.cmEditor.getValue()) : false;
+  }
+
+  async writeNotes(text) {
     try {
       // Marked as this window's write, so the others take it and this one doesn't take it back
-      this._notesBy = { ...this._notesBy, n: this._notesBy.n + 1 };
-      await chrome.storage.local.set({ yavarNotes: this.cmEditor.getValue(), yavarNotesBy: this._notesBy });
+      this._notesBy = this._notesBy ? { ...this._notesBy, n: this._notesBy.n + 1 } : { id: crypto.randomUUID(), n: 1 };
+      await chrome.storage.local.set({ yavarNotes: text, yavarNotesBy: this._notesBy });
       return true;
     } catch (e) {
       this.showProblem(`Your notes weren't saved: ${e.message}`);
@@ -111,7 +131,7 @@ export class NotesPart {
 
   // One stray click shouldn't wipe notes
   handleClearNotesClick() {
-    if (!this.cmEditor.getValue()) return;
+    if (!this._notesReady || !this.cmEditor.getValue()) return;
     if (!this.confirmTwice('notes', 'Click again to clear your notes')) return;
     const before = this.cmEditor.getValue();
     this.clearNotes();
@@ -123,6 +143,7 @@ export class NotesPart {
   }
 
   downloadNotes() {
+    if (!this._notesReady) return;
     const text = this.cmEditor.getValue();
     if (!text.trim()) {
       this.showNotification('Notes are empty');
@@ -151,6 +172,7 @@ export class NotesPart {
   }
 
   async copyNotes() {
+    if (!this._notesReady) return;
     try {
       await navigator.clipboard.writeText(this.cmEditor.getValue());
       this.showNotification('Copied notes to clipboard!');

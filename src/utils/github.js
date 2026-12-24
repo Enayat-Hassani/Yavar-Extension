@@ -249,8 +249,9 @@ export function resolveImports(specs, fromPath, fileSet) {
 
 // A short "start here" list: docs, manifests, then likely entry points.
 export function suggestStartFiles(paths, limit = 6) {
-  const files = paths.filter(isReadablePath);
   const depth = p => p.split('/').length;
+  // Nothing deeper than three levels is ever suggested, and counting is cheap
+  const files = paths.filter(p => depth(p) <= 3 && isReadablePath(p));
   const byName = (re, maxDepth = 1) => files.filter(p => depth(p) <= maxDepth && re.test(p.split('/').pop()));
 
   const picks = [];

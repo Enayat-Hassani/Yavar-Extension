@@ -2,7 +2,7 @@
 // loading, it is empty, or it failed. One look for all three, and never a
 // dead end: a message says what happened and carries the buttons that lead on.
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+import { escapeHtml as esc } from './html.js';
 
 // Loading. `rows`: grey rows where a list will be; `live`: room for the
 // AI's reply as it streams

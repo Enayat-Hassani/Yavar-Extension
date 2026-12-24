@@ -1,5 +1,6 @@
 // Side Panel - Main Logic (2026 Redesign)
 // Full viewport chat with bottom navigation and model management
+import { escapeHtml } from './utils/html.js';
 import { loadTemplates, expandTemplate, varsInTemplate } from './utils/templates.js';
 import { DEFAULT_MODELS, loadModels as loadStoredModels } from './utils/models.js';
 import { PROMPTS_KEY, loadEdits } from './utils/intents.js';
@@ -73,7 +74,6 @@ class YavarSidePanel {
     this.setupIframeMessageListener();
     this.setupStorageListener();
     this.loadPromptTemplates();
-    this.initCodeMirror();
     this.restoreThread(await thread);
     this.loadReadingNow();
     this.setupTabContext();
@@ -594,12 +594,8 @@ class YavarSidePanel {
     return false;
   }
 
-  escapeHtml(s) {
-    return (s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+  escapeHtml(text) {
+    return escapeHtml(text);
   }
 
   // The main screen. Conversations run in the chat behind it (a private one

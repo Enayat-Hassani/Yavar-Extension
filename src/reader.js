@@ -29,7 +29,7 @@
 
 import { highlightLines, renderMarkdown } from './utils/markdown.js';
 import { langFromPath, blobUrl } from './utils/github.js';
-import { cmModeFor, defineGenericMode, closeBracketKeys } from './utils/codeEditor.js';
+import { loadCodeMirror, codeEditor } from './utils/codeEditor.js';
 import { editedLines, shiftRange, shiftWalk, textSha } from './utils/walkthrough.js';
 import { diffRows } from './utils/changes.js';
 import { folderById } from './utils/folders.js';
@@ -262,7 +262,8 @@ async function startEdit() {
     const handle = await fileIn(dir, view.path);
     const file = await handle.getFile();
     if (file.size > 5 * 1024 * 1024) throw new Error('it is over 5 MB');
-    openEditor({ view, handle, text: await file.text(), modified: file.lastModified });
+    const [text] = await Promise.all([file.text(), loadCodeMirror()]);
+    openEditor({ view, handle, text, modified: file.lastModified });
   } catch (e) {
     say(`Couldn't edit ${name}: ${e.message}`, true);
   }
@@ -270,19 +271,13 @@ async function startEdit() {
 
 function openEditor(state) {
   const top = topLine();
-  defineGenericMode(CodeMirror);
   const host = $('rd-editor');
   host.replaceChildren();
   host.hidden = false;
   $('rd-code').hidden = true;
   $('rd-md').hidden = true;
   $('rd-view').hidden = true;
-  const cm = CodeMirror(host, {
-    value: state.text, mode: cmModeFor(langFromPath(state.view.path)), theme: 'yavar', lineNumbers: true,
-    lineWrapping: !!prefs.wrap, tabSize: 4, indentUnit: 4, indentWithTabs: false,
-    extraKeys: { Tab: (ed) => ed.somethingSelected() ? ed.indentSelection('add') : ed.replaceSelection(' '.repeat(ed.getOption('indentUnit'))) }
-  });
-  cm.addKeyMap(closeBracketKeys(CodeMirror));
+  const cm = codeEditor(host, { value: state.text, lang: langFromPath(state.view.path), lineWrapping: !!prefs.wrap });
   editing = { ...state, cm, clean: cm.changeGeneration(), saving: false };
   const lines = current?.lines;
   if (lines) for (let n = lines.start - 1; n < Math.min(lines.end, cm.lineCount()); n++) cm.addLineClass(n, 'background', 'rd-edit-band');

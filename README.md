@@ -108,7 +108,8 @@ Yavar-Extension/
 │   ├── sidepanel.js      # The sidebar: setup, start page, thread, menus
 │   ├── panel/            # Its features, one module each: chat, answers, repo,
 │   │                     #   context, walk, journey, review, composer,
-│   │                     #   tab, capture, history, notes, labs, sheets
+│   │                     #   tab, capture, history, notes, labs, sheets,
+│   │                     #   focus, resume
 │   ├── reader.js         # The reader tab: a file with its lines highlighted, editable when local
 │   ├── ai-bridge.js      # Auto-submit / auto-paste / answer capture on AI platforms
 │   ├── options.js        # Settings page (models, prompts, token, shortcuts)
@@ -125,7 +126,10 @@ Yavar-Extension/
 │       ├── material.js   # Add to Morfia: the article, sent to Morfia's bridge
 │       ├── llm.js        # Model APIs: local gateway, OpenRouter, the monthly budget
 │       ├── markdown.js   # Rendering answers
-│       ├── codeEditor.js # CodeMirror modes for the code boxes and the reader
+│       ├── codeEditor.js # The code editor (CodeMirror), loaded the first time you write
+│       ├── states.js     # Loading, empty and failed: one look, always a way on
+│       ├── backup.js     # What a backup holds, and joining it to what's here
+│       ├── html.js       # Escaping text for HTML
 │       ├── idb.js        # IndexedDB store for local folder handles
 │       ├── commands.js   # Keyboard shortcut handlers
 │       ├── template-core.js # Prompt templates: defaults + {{variable}} expansion
@@ -136,7 +140,7 @@ Yavar-Extension/
 │       └── contextMenu.js
 ├── lib/
 │   └── codemirror/       # CodeMirror (notes, code boxes, reader)
-├── styles/
+├── styles/               # tokens.css: colours, type, space, shape, for every page
 ├── tests/                # node:test unit tests
 ├── scripts/              # check.mjs (static checks)
 ├── sidepanel.html

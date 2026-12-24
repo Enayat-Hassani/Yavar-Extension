@@ -2,7 +2,7 @@
 // the dock.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
-import { cmModeFor, defineGenericMode, closeBracketKeys } from '../utils/codeEditor.js';
+import { codeEditor } from '../utils/codeEditor.js';
 import { icon } from '../utils/icons.js';
 
 export class SheetsPart {
@@ -67,17 +67,10 @@ export class SheetsPart {
   // firstLine numbers it like the file (a block of lines 16-49 starts at 16);
   // Ctrl/Cmd+Enter calls onSubmit.
   makeCodeBox(host, { value = '', lang = '', firstLine = 1, placeholder = '', onChange = null, onSubmit = null }) {
-    defineGenericMode(CodeMirror);
-    const cm = CodeMirror(host, {
-      value, mode: cmModeFor(lang), theme: 'yavar', lineNumbers: true, firstLineNumber: firstLine,
-      lineWrapping: false, viewportMargin: Infinity, tabSize: 4, indentUnit: 4, indentWithTabs: false,
-      extraKeys: {
-        'Ctrl-Enter': () => onSubmit?.(),
-        'Cmd-Enter': () => onSubmit?.(),
-        Tab: (ed) => ed.somethingSelected() ? ed.indentSelection('add') : ed.replaceSelection(' '.repeat(ed.getOption('indentUnit')))
-      }
+    const cm = codeEditor(host, {
+      value, lang, firstLineNumber: firstLine, lineWrapping: false, viewportMargin: Infinity,
+      extraKeys: { 'Ctrl-Enter': () => onSubmit?.(), 'Cmd-Enter': () => onSubmit?.() }
     });
-    cm.addKeyMap(closeBracketKeys(CodeMirror));
     // CodeMirror 5 here has no placeholder addon: a hint shown while it's empty
     const hint = document.createElement('span');
     hint.className = 'code-box-hint';

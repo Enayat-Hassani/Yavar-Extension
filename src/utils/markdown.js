@@ -7,12 +7,10 @@
 // Returns { html, code: [{ lang, code }] }; each code block's toolbar carries
 // data-code-index pointing into `code`.
 
+import { escapeHtml as esc } from './html.js';
+
 // Code blocks longer than this start folded
 export const FOLD_LINES = 24;
-
-const esc = (s) => String(s)
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const unesc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 

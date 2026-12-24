@@ -39,7 +39,6 @@ class YavarContentHandler {
   constructor() {
     this.floatingMenu = null;
     this.currentText = '';
-    this.hideTimeout = null;
     this.isInteracting = false;
     this.enabled = true;
     this.enableFloatingMenu = true;
@@ -171,7 +170,6 @@ class YavarContentHandler {
     // Hovering the menu should keep it open; leaving arms a hide.
     menu.addEventListener('mouseenter', () => {
       this.isInteracting = true;
-      if (this.hideTimeout) clearTimeout(this.hideTimeout);
     });
     menu.addEventListener('mouseleave', () => {
       this.isInteracting = false;
@@ -328,7 +326,6 @@ class YavarContentHandler {
 
     try {
 
-      if (this.hideTimeout) { clearTimeout(this.hideTimeout); this.hideTimeout = null; }
 
       // Reveal (still transparent) so we can measure the real size, then place it
       this.floatingMenu.style.visibility = 'hidden';
@@ -363,16 +360,8 @@ class YavarContentHandler {
     }
   }
 
-  // Arm a hide unless the user is actively hovering the menu.
-  hideFloatingMenu() {
-    if (this.isInteracting) return;
-    if (this.hideTimeout) clearTimeout(this.hideTimeout);
-    this.hideTimeout = setTimeout(() => this.forceHide(), 180);
-  }
-
   // Hide immediately, regardless of hover state (used after an action runs).
   forceHide() {
-    if (this.hideTimeout) { clearTimeout(this.hideTimeout); this.hideTimeout = null; }
     this.isInteracting = false;
     if (this.floatingMenu) this.floatingMenu.style.display = 'none';
     this.toggleMoreList(false);

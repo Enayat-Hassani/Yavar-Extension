@@ -8,11 +8,17 @@ import { message } from '../utils/states.js';
 const PAGE = 60;
 const PREVIEW = 400;
 
+// Made once: building a date format costs more than using it a hundred times
+const CLOCK = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' });
+const DAY_YEAR = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' });
+const FULL = new Intl.DateTimeFormat([], { dateStyle: 'full', timeStyle: 'short' });
+
 // "Today, 14:05", "22 Dec", or with the year when it isn't this one
-export function savedOn(ts, now = new Date()) {
+function savedOn(ts, now = new Date()) {
   const d = new Date(ts);
-  if (d.toDateString() === now.toDateString()) return `Today, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  if (d.toDateString() === now.toDateString()) return `Today, ${CLOCK.format(d)}`;
+  return (d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d);
 }
 
 export class HistoryPart {
@@ -85,11 +91,6 @@ export class HistoryPart {
     await this.clearHistory();
   }
 
-  toggleHistory() {
-    if (this.historyPanel.classList.contains('hidden')) this.openLibrary('answers');
-    else this.historyPanel.classList.add('hidden');
-  }
-
   // The Library: saved answers and notes, one sheet with two tabs. It opens
   // on the tab used last; `tab` picks one.
   openLibrary(tab = this._libTab || 'answers') {
@@ -135,10 +136,10 @@ export class HistoryPart {
           <div class="history-meta">
             <span class="history-platform">${this.escapeHtml(e.platform || 'AI')}</span>
             ${e.topic ? `<button class="history-topic" data-topic="${this.escapeHtml(e.topic)}" title="Show answers about ${this.escapeHtml(e.topic)}">${this.escapeHtml(e.topic)}</button>` : ''}
-            <time class="history-date" title="${new Date(e.ts).toLocaleString()}">${date}</time>
+            <time class="history-date" title="${FULL.format(new Date(e.ts))}">${date}</time>
           </div>
           ${promptLine}
-          <div class="history-answer md" data-act="expand" data-id="${e.id}">${this.savedMarkdown(answer, true)}</div>
+          <div class="history-answer md" data-act="expand" data-id="${e.id}">${this.savedPreview(e)}</div>
           <div class="history-item-actions">
             ${answer.length > PREVIEW ? `<button class="history-btn" data-act="more" data-id="${e.id}" aria-expanded="false">Read all</button>` : ''}
             <button class="history-btn" data-act="copy" data-id="${e.id}">Copy</button>
@@ -148,6 +149,14 @@ export class HistoryPart {
         </div>`;
     }).join('') + (filtered.length > shown
       ? `<button type="button" class="history-btn history-more" data-act="page">Show older answers (${filtered.length - shown})</button>` : '');
+  }
+
+  // Previews are kept: the list is drawn again on every key of a search
+  savedPreview(entry) {
+    this._previews = this._previews || new WeakMap();
+    let html = this._previews.get(entry);
+    if (html == null) this._previews.set(entry, html = this.savedMarkdown(entry.answer || '', true));
+    return html;
   }
 
   // A saved answer as it looked when it was written; the preview is its start
@@ -204,7 +213,7 @@ export class HistoryPart {
     if (!entry) return;
     try {
       await navigator.clipboard.writeText(entry.answer || '');
-      this.showNotification('📋 Answer copied to clipboard');
+      this.showNotification('Answer copied');
     } catch (err) {
       console.error('[Yavar] Failed to copy history entry:', err);
     }

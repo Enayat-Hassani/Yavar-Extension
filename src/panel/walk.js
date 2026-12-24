@@ -23,6 +23,7 @@ import {
   fileContext,
   isProse
 } from '../utils/changes.js';
+import { loadCodeMirror } from '../utils/codeEditor.js';
 import { intentText } from '../utils/intents.js';
 import { earlierAnswers } from '../utils/conversation.js';
 import { loadApiConfig, buildRoute, askRoute } from '../utils/llm.js';
@@ -781,6 +782,8 @@ export class WalkPart {
       box.hidden = !box.hidden;
       el.setAttribute('aria-expanded', String(!box.hidden));
       if (!box.hidden) {
+        try { await loadCodeMirror(); } catch (e) { this.showProblem(e.message); return; }
+        if (!box.isConnected || box.hidden) return;   // moved on while it loaded
         this._walkCode = this._walkCode || this.makeCodeBox(box.querySelector('.code-box'), {
           value: w.typed?.[i]?.text || '', lang: langFromPath(b.path || w.path), firstLine: b.start,
           placeholder: w.change ? 'Write the new version of these lines…' : `Type lines ${b.start}-${b.end} here…`,
