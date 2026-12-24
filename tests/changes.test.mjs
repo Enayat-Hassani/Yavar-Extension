@@ -241,3 +241,17 @@ test('docs and comment-only changes are summed up in prose, code line by line', 
   assert.match(docsOnly, /Under it: Write only two to four plain sentences/);
   assert.doesNotMatch(docsOnly, /\(prose\)|line number after the change/);
 });
+
+import { clip, closedIssues, patchMessage } from '../src/utils/changes.js';
+
+test('why a change was made: its issues, its message, and its place in the file sent', () => {
+  assert.deepEqual(closedIssues('Fixes #12, closes: #13. See #14. Resolves #12'), [12, 13]);
+  assert.deepEqual(closedIssues(null), []);
+  assert.equal(clip('a<!-- template\nhelp -->\r\n\n\n\nb', 99), 'a\n\nb');
+  assert.equal(clip('abcdef', 3), 'abc…');
+  const patch = (body) => `From abc\nFrom: A <a@b>\nSubject: [PATCH] Stop the timer\n when hidden\n\n${body}---\n a.js | 2 +-\n`;
+  assert.equal(patchMessage(patch('It ran twice.\n\nSigned-off-by: A <a@b>\n')), 'Stop the timer when hidden\n\nIt ran twice.');
+  assert.equal(patchMessage(patch('')), '');
+  assert.match(changePack([], 'x', 'One\nTwo'), /## What the author wrote\n\n> One\n> Two/);
+  assert.doesNotMatch(changePack([], 'x'), /author/);
+});

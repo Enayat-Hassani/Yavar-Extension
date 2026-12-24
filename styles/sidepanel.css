@@ -2027,6 +2027,15 @@ button.lens-item:focus-visible {
 .work-status { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: var(--fs-base); color: var(--text-secondary); animation: fadeIn var(--dur-base) var(--ease-std); }
 .work-status .files-spinner { flex: none; }
 
+/* The files an answer is written from, under the question */
+.thread-read { margin: 4px 0 8px; font-size: var(--fs-sm); line-height: 1.8; color: var(--text-secondary); overflow-wrap: anywhere; }
+
+/* Why a change was made, in its author's words */
+.wk-why { margin: 0 0 12px; font-size: var(--fs-base); color: var(--text-secondary); }
+.wk-why summary { cursor: pointer; width: fit-content; min-height: 24px; }
+.wk-why summary:hover { color: var(--text-primary); }
+.wk-why .md { margin-top: 6px; padding: 8px 12px; max-height: 40vh; overflow: auto; background: var(--fill-hover); border-radius: var(--r-md); overflow-wrap: anywhere; }
+
 /* A line an explanation names: shows it in the reader */
 .walk-notes .line-ref { color: var(--accent-ink); cursor: pointer; border-radius: var(--r-xs); }
 .walk-notes .line-ref:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); text-decoration: underline; }

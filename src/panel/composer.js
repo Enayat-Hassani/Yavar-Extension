@@ -153,6 +153,7 @@ export class ComposerPart {
     const c = this._coach;
     const step = c?.steps[c.i];
     return {
+      repo: { icon: icon('search', 13), name: this._askTree?.repo || 'Repository', placeholder: `Ask how ${this._askTree?.repo || 'it'} works, or where something is…`, run: (t) => this.askRepo(t) },
       ...(step ? { coach: { icon: icon('pen', 13), name: `IELTS ${c.i + 1}/${c.steps.length} · ${step.name}`, placeholder: step.ask, run: (t) => this.coachSend(t) } } : {}),
     };
   }

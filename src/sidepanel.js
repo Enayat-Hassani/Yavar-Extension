@@ -9,10 +9,11 @@ import { idbGet } from './utils/idb.js';
 import { folderId } from './utils/folders.js';
 import { hasSidePanel } from './utils/panel.js';
 import { loadApiConfig, buildRoute } from './utils/llm.js';
-import { parseGitHubUrl } from './utils/github.js';
+import { parseGitHubUrl, changeOf } from './utils/github.js';
 import { ChatPart } from './panel/chat.js';
 import { AnswersPart } from './panel/answers.js';
 import { RepoPart } from './panel/repo.js';
+import { AskPart } from './panel/ask.js';
 import { ContextPart } from './panel/context.js';
 import { SheetsPart } from './panel/sheets.js';
 import { WalkPart } from './panel/walk.js';
@@ -472,12 +473,16 @@ class YavarSidePanel {
     const repoItems = !gh ? (onPage
       ? [{ id: 'summarize_page', icon: icon(onVideo ? 'video' : 'lines'), name: onVideo ? 'Summarize this video' : 'Summarize this page', desc: 'The main point and key details' }] : [])
     : [
-      ...(gh.kind === 'pull' || gh.kind === 'commit'
-        ? [{ id: 'walk_diff', icon: icon('diff'), name: gh.kind === 'pull' ? `Read pull request #${gh.number}` : 'Read this commit', desc: 'Part by part, beside the code' }] : []),
+      ...(changeOf(gh) ? [{ id: 'walk_diff', icon: icon('diff'), name: changeOf(gh).read, desc: 'Part by part, beside the code' }] : []),
+      ...(gh.kind === 'issue' ? [{ id: 'find_issue', icon: icon('search'), name: `Find issue #${gh.number} in the code`, desc: 'What it asks for, and where to change it' }] : []),
       ...(file ? [{ id: 'walk_file', icon: icon('lines'), name: `Read ${file}`, desc: 'Block by block, beside the code' }] : []),
+      { id: 'ask_repo', icon: icon('search'), name: 'Ask this repository', desc: 'Yavar finds the files that answer you' },
       { id: 'explain_repo', icon: icon('compass'), name: 'Read this repository', desc: this._tabCtx.journey || 'The big picture, then file by file' },
       { id: 'changes', icon: icon('commit'), name: 'Changes', desc: 'Recent commits, part by part' }
     ];
+    if (!gh && this.repoTree?.source === 'local') {
+      repoItems.push({ id: 'ask_repo', icon: icon('search'), name: `Ask ${this.repoDisplayName()}`, desc: 'Yavar finds the files that answer you' });
+    }
     return [
       ...repoItems,
       { id: 'read_folder', icon: icon('folder'), name: 'Open a project folder', desc: 'Read it, or go over your changes', divider: repoItems.length > 0 },
@@ -561,6 +566,8 @@ class YavarSidePanel {
       summarize_page: () => this.summarizeActivePage(),
       walk_file: () => this.walkActiveFile(),
       walk_diff: () => this.walkActiveDiff(),
+      ask_repo: () => this.startAskRepo(),
+      find_issue: () => this.findIssue(),
       explain_repo: () => this.openJourney(),
       read_folder: () => this.openJourney({ folder: true }),
       review_last: () => this.reviewLast(),
@@ -649,7 +656,7 @@ class YavarSidePanel {
     document.querySelector('#composer-next button').addEventListener('click', () => { this.setNext(false); this.threadInput.focus(); });
     this.threadInput?.addEventListener('keydown', (e) => {
       if (!e.isComposing && this.commandMenuKey(e)) return;
-      if (this.composerTool && this.composerTool !== 'coach' && (e.key === 'Escape' || (e.key === 'Backspace' && !this.threadInput.value))) {
+      if (this.composerTool && this.composerTool !== 'coach' && ((e.key === 'Escape' && !this.threadBusy()) || (e.key === 'Backspace' && !this.threadInput.value))) {
         e.preventDefault();
         this.clearComposerTool();
         return;
@@ -742,9 +749,10 @@ class YavarSidePanel {
       const file = gh.kind === 'blob' && gh.rest.length > 1 ? gh.rest[gh.rest.length - 1] : '';
       hero = { kicker: 'GitHub repository', title: `${gh.owner}/${gh.repo}` };
       ctx = `<div class="home-group">` +
-        (gh.kind === 'pull' || gh.kind === 'commit'
-          ? row('walk_diff', icon('diff'), gh.kind === 'pull' ? `Read pull request #${gh.number}` : 'Read this commit', 'Part by part, beside the code') : '') +
+        (changeOf(gh) ? row('walk_diff', icon('diff'), changeOf(gh).read, 'Part by part, beside the code') : '') +
+        (gh.kind === 'issue' ? row('find_issue', icon('search'), `Find issue #${gh.number} in the code`, 'What it asks for, and where to change it') : '') +
         (file ? row('walk_file', icon('lines'), `Read ${file}`, 'Block by block, beside the code') : '') +
+        row('ask_repo', icon('search'), 'Ask this repository', 'Type a question; Yavar finds the files that answer it') +
         row('explain_repo', icon('compass'), 'Read this repository', this._tabCtx.journey || 'The big picture first, then file by file') +
         row('changes', icon('commit'), 'Changes', 'Recent commits, part by part') +
         `</div>`;
@@ -895,18 +903,41 @@ class YavarSidePanel {
 
   // Ask the chat and stream the answer into the Yavar view. `project`: the
   // question is on its files (`paths`, sent whole with it), so the answer may
-  // ask for more of them
-  async askInThread({ title, sub = '', label, typed = label, prompt, attachments = [], items = [], project = null, paths = [] }) {
+  // ask for more of them. `prepare(status)`: work before the question can go
+  // (finding its files), giving { prompt, attachments, paths, done }
+  async askInThread({ title, sub = '', label, typed = label, prompt, attachments = [], items = [], project = null, paths = [], prepare = null }) {
     if (!this.appView) return null;
     if (this.threadBusy()) { this.showNotification('Wait for the current answer, or press ■ to stop it'); return null; }
     this.openThread({ title, sub });
+    const args = arguments[0];
     this.addThreadQuestion(label, items, typed);
+    const asked = this.threadBody.lastElementChild;
     this.setBusy(true);
     this._asking = label;   // kept, should the panel close before the answer
     this.keepThread();
     try {
       const name = this.answerWith === 'api' ? 'API' : this.getCurrentModel()?.name || 'Answer';
+      let done = null;
+      if (prepare) {
+        this.armStop();
+        const status = this.workStatus(this.threadBody, 'Getting ready…');
+        try {
+          ({ prompt, attachments = [], paths = [], done } = await prepare(status));
+        } catch (e) {
+          const card = this.answerCard(this.threadBody, { title: name, collapsible: false, openInChat: false, onRetry: () => {
+            if (this.threadBusy()) return;
+            while (asked.nextSibling) asked.nextSibling.remove();
+            asked.remove();
+            this.askInThread(args);
+          } });
+          card.fail(e.message, e.kind);
+          return null;
+        } finally {
+          status.done();
+        }
+      }
       const text = await this.showAnswerIn(this.threadBody, name, prompt, { attachments, collapsible: false, saveAs: { prompt: label } });
+      if (text) done?.();
       // The files go to the chat that asked; an API answer has no such chat
       const chat = this._chatSession;
       if (!text || !project || !chat || this.answerWith === 'api') return text;
@@ -1101,7 +1132,7 @@ class YavarSidePanel {
 
 // The panel's features live in src/panel/, one class of methods each; their
 // methods join the panel's here, so each keeps `this` as the panel.
-for (const part of [ChatPart, AnswersPart, RepoPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, FocusPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
+for (const part of [ChatPart, AnswersPart, RepoPart, AskPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, FocusPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part.prototype))) {
     if (name === 'constructor') continue;
     if (name in YavarSidePanel.prototype) throw new Error(`${part.name}.${name} is defined twice`);

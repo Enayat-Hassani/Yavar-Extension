@@ -7,6 +7,7 @@
 //   error   shows "Something went wrong"
 //   stuck   the send button never enables
 //   signin  no message box, only "Log in"
+// `chat.reply` is text, or a function of the message sent.
 // `chat.got` holds the messages sent, `chat.stopped` how often the site's own
 // stop button was pressed.
 
@@ -56,6 +57,7 @@ send?.addEventListener('click', async () => {
   if (!text) return;
   box.textContent = ''; send.disabled = true;
   await fetch('/yavar-test/got', { method: 'POST', body: text });
+  await ask();
   say('user', text);
   if (how.mode === 'limit') { log.insertAdjacentHTML('beforeend', '<p>You\\'ve hit your limit. Please try again later.</p>'); return; }
   if (how.mode === 'error') { await sleep(500); log.insertAdjacentHTML('beforeend', '<p>Something went wrong (1060)</p>'); return; }
@@ -76,7 +78,7 @@ export async function fakeChat(ctx, start = {}) {
   const chat = { mode: 'ok', reply: 'It works like this.', think: 300, got: [], stopped: 0, ...start };
   for (const [host, site] of Object.entries(SITES)) await ctx.route(`https://${host}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/yavar-test/mode') return route.fulfill({ json: { mode: chat.mode, reply: chat.reply, think: chat.think } });
+    if (path === '/yavar-test/mode') return route.fulfill({ json: { mode: chat.mode, reply: typeof chat.reply === 'function' ? chat.reply(chat.got.at(-1) || '') : chat.reply, think: chat.think } });
     if (path === '/yavar-test/got') { chat.got.push(route.request().postData()); return route.fulfill({ body: '' }); }
     if (path === '/yavar-test/stopped') { chat.stopped++; return route.fulfill({ body: '' }); }
     return route.fulfill({ contentType: 'text/html', body: PAGE(chat.mode, site) });

@@ -57,6 +57,14 @@ export class ChatPart {
     return true;
   }
 
+  // What Stop presses, for the work that begins now
+  armStop() {
+    const stop = this._askStop = { done: false };
+    stop.pressed = new Promise((_, reject) => { stop.press = () => { stop.done = true; reject(chatError('stopped', 'stopped')); }; });
+    stop.pressed.catch(() => {});
+    return stop;
+  }
+
   // Wait for `work`, unless Stop is pressed first
   untilStopped(work) {
     return Promise.race([work, this._askStop.pressed]);
@@ -257,9 +265,7 @@ export class ChatPart {
     if (this._panelAsk) throw new Error('still waiting for the previous answer');
     this._panelAsk = true;
     const session = this.claimChat(topic);
-    const stop = this._askStop = { done: false };
-    stop.pressed = new Promise((_, reject) => { stop.press = () => { stop.done = true; reject(chatError('stopped', 'stopped')); }; });
-    stop.pressed.catch(() => {});
+    const stop = this.armStop();
     try {
       let answer;
       if ((via || this.answerWith) === 'api') answer = await this.askViaApi(prompt, { attachments, onProgress, onModel });
