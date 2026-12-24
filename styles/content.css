@@ -179,3 +179,29 @@
   .yavar-menu-item { color: #eef0f4; }
   .yavar-menu-item:hover { background: rgba(61, 149, 255, 0.22); color: #6db2ff; }
 }
+
+/* Switching the menu off for this site, and the note that says so */
+.yavar-menu-off { margin-top: 4px; color: #5a616e; box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.08); }
+#yavar-menu-note {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  color: #15181e;
+  font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+#yavar-menu-note button { min-height: 28px; padding: 4px 10px; background: transparent; border: none; border-radius: 8px; color: #0b57c7; font: inherit; font-weight: 600; cursor: pointer; }
+#yavar-menu-note button:hover { background: rgba(11, 108, 240, 0.1); }
+@media (prefers-color-scheme: dark) {
+  .yavar-menu-off { color: #a0a7b4; box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.1); }
+  #yavar-menu-note { background: #1a1d22; border-color: rgba(255, 255, 255, 0.14); color: #eef0f4; }
+  #yavar-menu-note button { color: #6db2ff; }
+}

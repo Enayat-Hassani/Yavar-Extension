@@ -464,7 +464,7 @@ class OptionsPage {
     if (!site) return;
     let domain = site;
     try {
-      domain = new URL(site.startsWith('http') ? site : `https://${site}`).hostname;
+      domain = new URL(/^https?:/i.test(site) ? site : `https://${site}`).host;   // a local app keeps its port
     } catch (e) { /* use as typed */ }
     const sites = this.settings.disabledSites || [];
     if (!sites.includes(domain)) await this.saveSetting({ disabledSites: [...sites, domain] });

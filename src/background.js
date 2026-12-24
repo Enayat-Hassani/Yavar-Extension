@@ -19,7 +19,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Initialize on install
 chrome.runtime.onInstalled.addListener(async (details) => {
-  console.log('[Yavar] Extension installed:', details.reason);
   
   // Initialize default settings
   const defaultSettings = {
@@ -51,7 +50,6 @@ chrome.commands.onCommand.addListener((command, tab) => {
 
 // Message routing - single listener for all messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log('[Background] Message received:', message.action || message.type);
   
   // Handle ping to keep service worker awake
   if (message.action === 'ping') {
@@ -105,20 +103,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Handle area selected — capture tab then send cropped rect to sidepanel
   if (message.action === 'area_selected') {
-    console.log('[Yavar BG] area_selected received, rect:', message.rect);
     (async () => {
       try {
         const tab = sender.tab;
-        console.log('[Yavar BG] Tab:', tab?.id);
         // Small delay to let the overlay removal render
         await new Promise(r => setTimeout(r, 80));
 
-        console.log('[Yavar BG] Capturing visible tab...');
         const dataUrl = await chrome.tabs.captureVisibleTab(null, {
           format: 'png',
           quality: 100
         });
-        console.log('[Yavar BG] Captured, length:', dataUrl?.length);
 
         // Store in session storage for sidepanel to pick up (more reliable than sendMessage)
         await handToPanel(tab?.windowId, {
@@ -126,7 +120,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           pendingScreenshotRect: message.rect,
           pendingCapture: message.capture || null
         });
-        console.log('[Yavar BG] Stored screenshot in session storage');
 
         // Open sidebar to show the screenshot
         const tabId = sender.tab?.id;
@@ -432,4 +425,3 @@ function injectPicker() {
   document.body.appendChild(overlay);
 }
 
-console.log('[Yavar] Background service worker initialized');

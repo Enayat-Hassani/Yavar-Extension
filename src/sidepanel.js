@@ -395,7 +395,9 @@ class YavarSidePanel {
   }
 
   handleFrameLoad() {
-    // In case the bridge announced itself before we were listening
+    // A new page is in the frame, whoever moved it there: it has to say it's
+    // ready (again). Also in case it did before we were listening.
+    this._bridgeReady = false;
     try { this.aiFrame.contentWindow.postMessage({ action: 'BRIDGE_PING' }, '*'); } catch (e) { /* ignore */ }
 
     this._frameLoadedAt = Date.now();

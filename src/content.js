@@ -29,11 +29,19 @@ function iconSvg(id) {
 // Is this host the site named in Settings, or under it? "x.com" covers
 // mobile.x.com, not netflix.com. A bare word ("google") matches a whole
 // part of the name.
-function onSite(host, site) {
-  const s = String(site).trim().toLowerCase();
+// With a port ("localhost:8000") it's that app alone, not all you run locally.
+const localName = (h) => String(h).trim().toLowerCase().replace(/^(127\.0\.0\.1|\[::1\])(?=:|$)/, 'localhost');
+function onSite(address, site) {
+  const s = localName(site);
   if (!s) return false;
+  const full = localName(address);
+  if (/:\d+$/.test(s)) return full === s;
+  const host = full.replace(/:\d+$/, '');
   return s.includes('.') ? host === s || host.endsWith('.' + s) : host.split('.').includes(s);
 }
+
+// The site as the off list names it: a local app with its port
+const siteName = () => localName(location.host).replace(/^www\./, '');
 
 class YavarContentHandler {
   constructor() {
@@ -69,7 +77,7 @@ class YavarContentHandler {
   async loadSettings() {
     try {
       const { settings } = await chrome.storage.sync.get('settings');
-      this.enabled = !(settings?.disabledSites?.some(site => onSite(location.hostname, site)));
+      this.enabled = !(settings?.disabledSites?.some(site => onSite(location.host, site)));
       this.enableFloatingMenu = settings?.enableFloatingMenu ?? true;
     } catch (error) {
       console.error('[Yavar] Failed to load settings:', error);
@@ -127,9 +135,10 @@ class YavarContentHandler {
     menu.appendChild(menuContent);
 
     // Templates not pinned to the pill live behind a "more" button, so every
-    // template is reachable from the page without a trip to Settings.
+    // template is reachable from the page without a trip to Settings. So is
+    // switching the menu off for the site.
     const extraTemplates = (this.templates || []).filter(t => !t.menu);
-    if (extraTemplates.length) {
+    if (location.host) {
       const moreBtn = document.createElement('button');
       moreBtn.type = 'button';
       moreBtn.className = 'yavar-menu-btn';
@@ -156,6 +165,14 @@ class YavarContentHandler {
           `<span class="yavar-menu-item-name">${this.escapeHtml(tpl.name)}</span>`;
         list.appendChild(item);
       }
+      const off = document.createElement('button');
+      off.type = 'button';
+      off.className = 'yavar-menu-item yavar-menu-off';
+      off.setAttribute('role', 'menuitem');
+      off.dataset.yavarOff = '1';
+      off.innerHTML = '<span class="yavar-menu-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M5.6 5.6l12.8 12.8"></path></svg></span>' +
+        `<span class="yavar-menu-item-name">Hide on ${this.escapeHtml(siteName())}</span>`;
+      list.appendChild(off);
       menu.appendChild(list);
       this.moreList = list;
       this.moreBtn = moreBtn;
@@ -178,10 +195,19 @@ class YavarContentHandler {
     // Use pointerdown + preventDefault so the text selection isn't lost before
     // we read it, and the click always lands even on a quick tap.
     menu.addEventListener('pointerdown', (e) => {
+      // The menu is in the page, so the page's scripts can reach it: only a
+      // real press may send something to your AI
+      if (!e.isTrusted) return;
       if (e.target.closest('[data-yavar-more]')) {
         e.preventDefault();
         e.stopPropagation();
         this.toggleMoreList();
+        return;
+      }
+      if (e.target.closest('[data-yavar-off]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.hideHere(true);
         return;
       }
       const button = e.target.closest('[data-template-id]');
@@ -190,6 +216,29 @@ class YavarContentHandler {
       e.stopPropagation();
       this.runTemplate(button.dataset.templateId);
     });
+  }
+
+  // Switch the menu off on this site, or back on (Undo). Settings lists the
+  // sites under Everyday → Floating menu.
+  async hideHere(off) {
+    const site = siteName();
+    try {
+      const { settings } = await chrome.storage.sync.get('settings');
+      const others = (settings?.disabledSites || []).filter(s => s !== site);
+      await chrome.storage.sync.set({ settings: { ...settings, disabledSites: off ? [...others, site] : others } });
+    } catch (err) {
+      return;   // Yavar was updated: this page needs a reload before anything works
+    }
+    this.forceHide();
+    document.getElementById('yavar-menu-note')?.remove();
+    if (!off) return;
+    const note = document.createElement('div');
+    note.id = 'yavar-menu-note';
+    note.setAttribute('role', 'status');
+    note.innerHTML = `<span>Yavar's menu is off on ${this.escapeHtml(site)}</span><button type="button">Undo</button>`;
+    note.querySelector('button').addEventListener('click', (e) => { if (e.isTrusted) this.hideHere(false); });
+    document.body.appendChild(note);
+    setTimeout(() => note.remove(), 8000);
   }
 
   // Open the overflow list on the side away from the selection (so it never

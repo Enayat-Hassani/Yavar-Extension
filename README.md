@@ -22,6 +22,8 @@ A Chrome extension that embeds ChatGPT, Claude, and Gemini in a sidebar — so y
 - **Explain** — a step-by-step explanation in plain words, ending with one question to check you understood.
 - **Summarize** — send it wrapped in a concise-summary prompt.
 
+**⋯ → Hide on this site** switches the menu off where you don't want it (undo is one click, and *Settings → Everyday* lists the sites). A local app is hidden by its port, so `localhost:8000` leaves your other local pages alone.
+
 Add, edit, or remove your own templates under *Settings → Prompts* using `{{selection}}`, `{{page}}`, `{{clipboard}}`, `{{url}}`, `{{title}}`, and `{{repo}}` placeholders. Pin the ones you use most to the menu; the rest (e.g. **Improve writing**, **Translate**) sit behind its **⋯** button.
 
 **Reading code** — read a repository the way you would with a mentor beside you, without an API key. The chat site does the explaining, so reading costs no paid calls.

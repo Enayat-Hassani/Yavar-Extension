@@ -97,7 +97,9 @@ function inline(text) {
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
     .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>');
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[i]);
+  // A link's text may hold inline code: what was cut out can hold another
+  const put = (t) => t.replace(/\u0000(\d+)\u0000/g, (_, i) => put(keep[i] ?? ''));
+  return put(s);
 }
 
 // A checklist item ("[ ] …" / "[x] …") shows a tick box
@@ -118,7 +120,7 @@ export const stripChatArtifacts = (text) => String(text || '').replace(/:?conten
 // headingShift: how many levels headings go down (two in the sidebar, none in a page of its own)
 export function renderMarkdown(md, { headingShift = 2 } = {}) {
   const code = [];
-  const lines = esc(stripChatArtifacts(md).replace(/\r\n?/g, '\n')).split('\n');
+  const lines = esc(stripChatArtifacts(md).replace(/\r\n?/g, '\n').replaceAll('\u0000', '')).split('\n');
   const out = [];
   let para = [];
   // Open lists, outermost first: { type, indent, items: [html] }

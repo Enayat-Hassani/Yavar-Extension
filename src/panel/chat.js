@@ -8,6 +8,8 @@ import { loadApiConfig, buildRoute, askRoute, askWithBudget } from '../utils/llm
 // one: long chats get slow, forget their start, and hit free-plan limits
 const CHAT_BUDGET = 150000;
 
+const CHAT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com', 'https://claude.ai', 'https://gemini.google.com'];
+
 // An error with what kind it is, so whoever shows it can offer the right way on:
 // stopped, closed, signin, limit, unsent, silent, site
 export function chatError(text, kind = '') {
@@ -20,7 +22,7 @@ export class ChatPart {
   // (no timed resends, no duplicate filtering on the other side).
   postToChat(payload) {
     if (this._bridgeReady && this.aiFrame?.contentWindow) {
-      this.aiFrame.contentWindow.postMessage(payload, '*');
+      this.deliver(payload);
       return;
     }
     this._chatQueue = this._chatQueue || [];
@@ -28,12 +30,19 @@ export class ChatPart {
     if (this._chatQueue.length > 30) this._chatQueue.shift();   // chats without a bridge
   }
 
-  onBridgeReady() {
+  // Only to the site that answered from the frame: if the frame has moved to
+  // another one since, the browser drops the message
+  deliver(payload) {
+    this.aiFrame?.contentWindow?.postMessage(payload, this._bridgeOrigin);
+  }
+
+  onBridgeReady(origin = this._bridgeOrigin) {
+    this._bridgeOrigin = origin;
     this._bridgeReady = true;
     (this._bridgeWaiters || []).splice(0).forEach(resolve => resolve(true));
     const queued = this._chatQueue || [];
     this._chatQueue = [];
-    queued.forEach(p => this.aiFrame?.contentWindow?.postMessage(p, '*'));
+    queued.forEach(p => this.deliver(p));
   }
 
   // Resolves once the chat page can take messages, to false when it can't:
@@ -550,11 +559,13 @@ export class ChatPart {
     window.addEventListener('message', (event) => {
       // Only trust replies from the chat we loaded, not other frames/windows
       if (!this.aiFrame || event.source !== this.aiFrame.contentWindow) return;
+      // (Yavar's script runs on these alone, so nothing else in the frame speaks for it)
+      if (!CHAT_ORIGINS.includes(event.origin)) return;
       const data = event.data;
       if (!data || typeof data !== 'object') return;
 
       if (data.action === 'BRIDGE_READY') {
-        this.onBridgeReady();
+        this.onBridgeReady(event.origin);
         return;
       }
 
