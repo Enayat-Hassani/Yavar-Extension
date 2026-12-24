@@ -70,6 +70,7 @@ class YavarSidePanel {
     this.updateModelPill();
     this.bindEvents();
     this.setupSheets();
+    this.setupTabKeys();
     this.loadCurrentAI();
     this.setupIframeMessageListener();
     this.setupStorageListener();
@@ -196,6 +197,10 @@ class YavarSidePanel {
 
     this.walkPanel = document.getElementById('walk-panel');
     this.walkBody = document.getElementById('walk-body');
+    document.getElementById('walk-tabs').addEventListener('click', (e) => {
+      const side = e.target.closest('[data-project]')?.dataset.project;
+      if (side) this.showProject(side);
+    });
     document.getElementById('walk-close')?.addEventListener('click', () => this.walkPanel.classList.add('hidden'));
     this.walkPanel?.addEventListener('keydown', (e) => {
       // The dock's open ⋯ menu takes the arrows first
@@ -424,7 +429,7 @@ class YavarSidePanel {
     const name = document.getElementById('app-model-name');
     if (icon) icon.innerHTML = m ? this.modelMark(m) : '';
     if (name) name.textContent = m?.name || 'Choose a model';
-    if (this.threadInput && !this.composerItems?.length && !this.composerTool) this.threadInput.placeholder = `Message ${m?.name || 'the AI'} · / for commands`;
+    if (this.threadInput && !this.composerItems?.length && !this.composerTool) this.threadInput.placeholder = `Ask ${m?.name || 'the AI'}, or type /`;
   }
 
   // Menus in the Yavar view: + (add to the message), its prompt templates, and ⋯
@@ -473,8 +478,7 @@ class YavarSidePanel {
     ];
     return [
       ...repoItems,
-      { id: 'read_folder', icon: icon('folder'), name: 'Read a project folder', desc: 'A project on this computer', divider: repoItems.length > 0 },
-      { id: 'review_changes', icon: icon('diff'), name: 'Changes in a folder', desc: 'Your work and recent commits' },
+      { id: 'read_folder', icon: icon('folder'), name: 'Open a project folder', desc: 'Read it, or go over your changes', divider: repoItems.length > 0 },
       { id: 'library', icon: icon('bookmark'), name: 'Library', desc: 'Your saved answers and notes', divider: true },
       ...(this._morfiaOn && this._tabCtx?.usable && !this._tabCtx.video
         ? [{ id: 'save_morfia', icon: icon('forward'), name: 'Add to Morfia', desc: 'Add this article to your Morfia library' }] : []),
@@ -557,7 +561,6 @@ class YavarSidePanel {
       walk_diff: () => this.walkActiveDiff(),
       explain_repo: () => this.openJourney(),
       read_folder: () => this.openJourney({ folder: true }),
-      review_changes: () => this.startReview(),
       review_last: () => this.reviewLast(),
       library: () => this.openLibrary(),
       history: () => this.openLibrary('answers'),
@@ -747,14 +750,12 @@ class YavarSidePanel {
     } else {
       hero = { kicker: 'Yavar', title: 'Ask anything' };
       ctx = `<div class="home-group">` +
-        row('read_folder', icon('folder'), 'Read a project folder', 'The big picture first, then file by file') +
-        row('review_changes', icon('diff'), 'Changes in a project folder', 'Your work before you commit or push, and recent commits') +
+        row('read_folder', icon('folder'), 'Open a project folder', 'Read it from the big picture down, or go over your changes') +
         `</div>`;
     }
     // The project reviewed last, whatever the tab shows
     const review = this._reviewFolder
       ? `<div class="home-group">${row('review_last', icon('diff'), `Changes · ${this._reviewName || this._reviewFolder.name}`, 'Your work and recent commits, line by line')}</div>` : '';
-    if (review) ctx = ctx.replace(row('review_changes', icon('diff'), 'Changes in a project folder', 'Your work before you commit or push, and recent commits'), '');
     // Files and changes left partway, whichever tab you're on
     const reading = (this._readingNow || []).slice(0, 3);
     const resume = reading.length

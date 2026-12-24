@@ -6,6 +6,18 @@ import { codeEditor } from '../utils/codeEditor.js';
 import { icon } from '../utils/icons.js';
 
 export class SheetsPart {
+  // The reading sheet's header. A project's two sides, its reading map and its
+  // changes, are tabs there: `tab` is the one showing.
+  sheetTitle(title, sub, tab = null) {
+    const heading = document.getElementById('walk-title');
+    heading.textContent = title;
+    heading.classList.toggle('sr-only', !!tab);
+    document.getElementById('walk-sub').textContent = sub;
+    const tabs = document.getElementById('walk-tabs');
+    tabs.hidden = !tab;
+    tabs.querySelectorAll('[data-project]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.project === tab)));
+  }
+
   // A dock's content: the quick actions in one row, ending in a floating
   // chat button. It unrolls the question field over the row, leftwards from
   // itself, and becomes the field's send button (so the dock doesn't grow).

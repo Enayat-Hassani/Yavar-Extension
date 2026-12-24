@@ -24,6 +24,7 @@
   --success: #2fb457;
   --danger: #f0392e;
   --glass-blur: blur(12px);
+  --tab-on: #ffffff;                        /* the chosen tab, above its track */
   --surface: #ffffff;                       /* cards, panels, iframe backdrop */
   --surface-soft: rgba(255, 255, 255, 0.55);
   --surface-glass: rgba(255, 255, 255, 0.92);
@@ -102,6 +103,7 @@
     --border: rgba(226, 234, 255, 0.11);
     --success: #30d158;
     --danger: #ff453a;
+    --tab-on: #363c45;
     --surface: #1a1d22;
     --surface-soft: rgba(226, 234, 255, 0.04);
     --surface-glass: rgba(26, 29, 34, 0.94);

@@ -121,8 +121,7 @@ export class WalkPart {
     const covers = saved?.blocks?.length && (!lines || (lines.start >= saved.range.start && lines.end <= saved.range.end));
     this.journey = await this.loadJourney();   // for the way back to the map, and what's been read
     this.walkView = 'file';
-    document.getElementById('walk-title').textContent = 'Walk through';
-    document.getElementById('walk-sub').textContent = path.split('/').pop();
+    this.sheetTitle('Walk through', path.split('/').pop());
     this.walkPanel.classList.remove('hidden');
     if (covers) {
       const at = lines ? saved.blocks.findIndex(b => b.end >= lines.start) : saved.current;
@@ -235,8 +234,7 @@ export class WalkPart {
       }
     }
     this.walkView = 'file';
-    document.getElementById('walk-title').textContent = 'Read the change';
-    document.getElementById('walk-sub').textContent = change.label + (change.title ? ` · ${change.title}` : '');
+    this.sheetTitle('Read the change', change.label + (change.title ? ` · ${change.title}` : ''));
     this.walkPanel.classList.remove('hidden');
     // Your own changes, or a pull request, that moved on since are read again
     if (saved?.blocks?.length && saved.change?.diffHash === change.diffHash) {
@@ -394,8 +392,7 @@ export class WalkPart {
     this.walkView = 'file';
     this.walk = { ...saved, current: Math.min(ref.block, saved.blocks.length - 1), summaryOpen: false };
     this.journey = c ? null : await this.loadJourney();
-    document.getElementById('walk-title').textContent = c ? 'Read the change' : 'Walk through';
-    document.getElementById('walk-sub').textContent = c ? c.label + (c.title ? ` · ${c.title}` : '') : saved.path.split('/').pop();
+    this.sheetTitle(c ? 'Read the change' : 'Walk through', c ? c.label + (c.title ? ` · ${c.title}` : '') : saved.path.split('/').pop());
     this.walkPanel.classList.remove('hidden');
     await this.renderWalk();
     this.checkWalkFile();

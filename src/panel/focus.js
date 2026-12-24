@@ -31,6 +31,17 @@ export class FocusPart {
     this._sheets.forEach(s => watch.observe(s, { attributes: true, attributeFilter: ['class'] }));
   }
 
+  // ← → between the tabs of a row (Library, a project)
+  setupTabKeys() {
+    document.addEventListener('keydown', (e) => {
+      const tab = e.target.closest?.('[role="tab"]');
+      if (!tab || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')];
+      tabs[(tabs.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].focus();
+    });
+  }
+
   // ↓ ↑ Home End in a menu; true when the key was used
   menuKey(menu, e) {
     const items = [...menu.querySelectorAll('button:not(:disabled)')].filter(b => b.offsetParent);

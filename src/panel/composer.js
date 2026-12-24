@@ -189,7 +189,7 @@ export class ComposerPart {
     this.updateSendState();
     if (this.threadInput) this.threadInput.placeholder = tool ? tool.placeholder : items.length
       ? 'Ask about ' + (items.length === 1 ? items[0].label : `these ${items.length}`) + '…'
-      : `Message ${this.answerWith === 'api' ? 'API' : this.getCurrentModel()?.name || 'the AI'} · / for commands`;
+      : `Ask ${this.answerWith === 'api' ? 'the API' : this.getCurrentModel()?.name || 'the AI'}, or type /`;
   }
 
   sendComposer(mode = null) {

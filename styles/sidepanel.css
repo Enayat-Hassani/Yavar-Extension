@@ -456,6 +456,11 @@ html, body {
 
 /* The Library's two tabs, Saved answers and Notes, in each sheet's header */
 .lib-tabs { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg-secondary); border-radius: var(--r-md); }
+.lib-tabs[hidden] { display: none; }
+/* A project's tabs and its name share one row */
+.files-heading:has(> .lib-tabs:not([hidden])) { flex-direction: row; align-items: center; gap: var(--sp-3); }
+.lib-tabs { flex-shrink: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lib-tabs button {
   white-space: nowrap;
   padding: 4px 10px;
@@ -470,7 +475,7 @@ html, body {
   transition: background var(--dur-quick), color var(--dur-quick);
 }
 .lib-tabs button:hover { color: var(--text-primary); }
-.lib-tabs button[aria-selected="true"] { color: var(--text-primary); background: var(--surface); box-shadow: var(--shadow-sm); }
+.lib-tabs button[aria-selected="true"] { color: var(--text-primary); background: var(--tab-on); box-shadow: var(--shadow-sm); }
 .lib-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .history-search-wrap {
@@ -2575,3 +2580,12 @@ button.lens-item:focus-visible {
   color: var(--text-secondary);
   pointer-events: none;
 }
+
+/* A project whose reading hasn't begun: one thing to do, and what it sends */
+.jr-begin { padding: var(--sp-6) 0 var(--sp-5); }
+.jr-begin h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-xl); font-weight: 650; color: var(--text-primary); }
+.jr-begin p { margin: 0 0 var(--sp-5); font-size: var(--fs-md); line-height: 1.55; color: var(--text-secondary); }
+.jr-sends { margin-top: var(--sp-4); font-size: var(--fs-sm); color: var(--text-secondary); }
+.jr-sends summary { width: fit-content; min-height: 24px; cursor: pointer; }
+.jr-sends summary:hover { color: var(--text-primary); }
+.jr-sends ul { margin: var(--sp-2) 0 0; padding: 0; list-style: none; line-height: 1.9; }

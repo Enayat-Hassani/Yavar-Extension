@@ -80,7 +80,7 @@ export function parseJourney(text, fileSet, root = '') {
     const path = order
       .map(p => ({ file: known(typeof p === 'string' ? p : p?.file || p?.path), why: str(p?.why || p?.reason) }))
       .filter(p => p.file && !seen.has(p.file) && seen.add(p.file));
-    if (path.length < 2) continue;
+    if (path.length < Math.min(2, fileSet.size)) continue;   // a one-file project has a one-file order
     const parts = (Array.isArray(obj.parts) ? obj.parts : [])
       .map(x => ({ name: str(x?.name), role: str(x?.role), files: (Array.isArray(x?.files) ? x.files : []).map(known).filter(Boolean) }))
       .filter(x => x.name);

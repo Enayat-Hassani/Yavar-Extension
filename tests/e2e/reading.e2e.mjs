@@ -22,7 +22,6 @@ async function startReview(page) {
   await page.evaluate(async () => {
     const p = window.__panel;
     await p.startReview();
-    p._folderReview = true;
     await p.showChanges();
     document.querySelector('[data-wk="review"][data-base="head"]').click();
   });
