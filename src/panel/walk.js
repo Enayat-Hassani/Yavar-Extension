@@ -19,6 +19,9 @@ import {
   linesPrompt,
   clip,
   patchMessage,
+  placeTalk,
+  talkText,
+  postable,
   closedIssues,
   splitParts,
   carryNotes,
@@ -244,6 +247,7 @@ export class WalkPart {
       this.walk = saved;
       this.renderWalk();
       this.followWalk();
+      this.loadTalk();
       return;
     }
     // Opened on the repository's own page: its file tree lets the AI ask for files
@@ -283,6 +287,7 @@ export class WalkPart {
       await this.saveWalk({ key, change, what, fname, about, summary: '', blocks: parts, skipped, notes, current: 0, typed: {}, created: Date.now() });
       this._readingContext = { label: owner ? `${owner}/${repo}` : repo, ts: Date.now() };
       this.followWalk();
+      this.loadTalk();
     } catch (e) {
       this.walk = { key, change, error: e.message };
     } finally {
@@ -637,6 +642,7 @@ export class WalkPart {
         // The reader shows what was taken out, in place; a deleted file shows it here
         (b.removed && !b.start ? `<details class="raw-reply wk-removed" open><summary>The deleted lines (${b.removed} line${b.removed === 1 ? '' : 's'})</summary>` +
           `<pre>${esc(b.removedText)}</pre></details>` : '') +
+        `<div class="wk-said"></div>` +
         this.typeBox(b) +
         `<div class="walk-notes"></div>` +
         (pending ? `<div class="work-status wk-pending" role="status"><span class="files-spinner" aria-hidden="true"></span><span>Explaining with the rest of ${esc(name(f.path))}…</span></div>` : '') +
@@ -663,8 +669,47 @@ export class WalkPart {
     const fileNotes = w.fileNotes?.[f.path] || [];
     fileNotes.forEach((note, k) => this.renderWalkNote(fileEl, note, k < fileNotes.length - 1 || notes.length > 0));
     this._walkCode = null;
+    this.drawTalk();
     this.fitActs();
     this.autoLines();
+  }
+
+  // A pull request's review comments, read afresh each time it is opened
+  // (they aren't kept with the walk), then shown on the parts they are about
+  async loadTalk() {
+    const w = this.walk;
+    if (w?.change?.kind !== 'pull') return;
+    const { owner, repo, number } = w.change;
+    let comments;
+    try {
+      comments = await (await this.ghApi(`repos/${owner}/${repo}/pulls/${number}/comments?per_page=100`)).json();
+    } catch (e) { return; }   // the walk does without
+    this._talk = { key: w.key, on: placeTalk(comments, w.blocks) };
+    this.drawTalk();
+  }
+
+  // The threads on parts first-last of the open walk
+  talkOn(first, last = first) {
+    if (!this._talk || this._talk.key !== this.walk?.key) return [];
+    return Array.from({ length: last - first + 1 }, (_, k) => this._talk.on[first + k] || []).flat();
+  }
+
+  // The open part's threads, and the way to the next part that has some
+  drawTalk() {
+    const box = this.walkBody.querySelector('.wk-said');
+    if (!box || this._talk?.key !== this.walk?.key) return;
+    const esc = (t) => this.escapeHtml(t);
+    const i = this.walk.current;
+    const parts = Object.keys(this._talk.on).map(Number).sort((a, b) => a - b);
+    const next = parts.find(k => k > i) ?? parts.find(k => k !== i);
+    box.innerHTML = this.talkOn(i).map(t =>
+      `<section class="wk-thread" aria-label="Review comment">` +
+        `<div class="wk-thread-at">${t.outdated ? 'On an earlier version' : t.line ? `Line ${t.line}` : 'On the file'}` +
+          (/^https:\/\/github\.com\//.test(t.url) ? `<a href="${esc(t.url)}" target="_blank" rel="noopener">Reply on GitHub</a>` : '') + `</div>` +
+        t.says.map(s => `<div class="wk-say"><strong>${esc(s.who)}</strong><div class="md">${renderMarkdown(s.text).html}</div></div>`).join('') +
+      `</section>`).join('') +
+      (next != null ? `<button type="button" class="files-link-btn wk-next-said" data-wk="goto" data-i="${next}">` +
+        `${parts.includes(i) ? 'Next review comment' : `Reviewers commented on ${parts.length} change${parts.length === 1 ? '' : 's'}`} ›</button>` : '');
   }
 
   // A part of a change is explained line by line as soon as it opens, unless
@@ -771,6 +816,14 @@ export class WalkPart {
       return;
     }
     if (act === 'wrapup') return this.writeReviewSummary(el);
+    if (act === 'copy-post') {
+      const post = postable(w.review);
+      try {
+        await navigator.clipboard.writeText(post.text);
+        this.showNotification(`Copied the ${post.name}`);
+      } catch (e) { this.showProblem("Couldn't copy it: select the text instead"); }
+      return;
+    }
     if (act === 'next') return go(Math.min(w.blocks.length - 1, i + 1));
     if (act === 'show') return this.followWalk();
     if (act === 'redo') return this.resetWalk();
@@ -824,7 +877,8 @@ export class WalkPart {
     const listed = chat.sent.has('file-list');
     const files = project ? this.projectFiles(project, [b.path || w.path], { list: !listed }) : '';
     const brief = [project ? await this.projectBriefFor(project) : '', files].filter(Boolean).join('\n\n');
-    const whole = [w.summary ? `(The ${c ? 'change' : 'file'} as a whole: ${w.summary})` : '', brief].filter(Boolean).join('\n\n');
+    const said = c && ['bugs', 'better', 'more', 'ask', 'tests'].includes(act) ? talkText(fileLevel ? this.talkOn(f.first, f.last) : this.talkOn(i)) : '';
+    const whole = [w.summary ? `(The ${c ? 'change' : 'file'} as a whole: ${w.summary})` : '', brief, said].filter(Boolean).join('\n\n');
     // Cited lines open the loaded tree's version, which a change's lines don't match
     const cite = c ? '' : `\n\n${CITE_RULE}`;
     const typedText = this._walkCode?.getValue() || '';
@@ -990,10 +1044,22 @@ export class WalkPart {
       `<p class="wk-explain is-empty">${found.length ? '' : 'No file has been checked with Find bugs yet. '}` +
         `${unchecked ? `${unchecked} of ${n} file${n === 1 ? '' : 's'} not checked; the summary still reviews the whole diff.` : 'Every file was checked.'}</p>` +
       `<div class="walk-notes"></div>` +
-      `<div class="wk-dock"><div class="wk-acts"><button type="button" class="run-ask" data-wk="wrapup">${w.review ? 'Write it again' : 'Write the summary'}</button></div></div>`;
+      `<div class="wk-dock"><div class="wk-acts"><button type="button" class="run-ask" data-wk="wrapup">${w.review ? 'Write it again' : 'Write the summary'}</button><span class="wk-post"></span></div></div>`;
+    this.drawPost();
     const notesEl = this.walkBody.querySelector('.walk-notes');
     if (w.review) this.renderWalkNote(notesEl, { label: 'Review summary', text: w.review }, false);
     else if (!this._panelAsk) this.walkBody.querySelector('[data-wk="wrapup"]').click();
+  }
+
+  // Under a written summary: its words to copy, and where they go
+  drawPost() {
+    const w = this.walk;
+    const box = this.walkBody.querySelector('.wk-post');
+    const post = box && postable(w.review);
+    if (!post) return;
+    const c = w.change;
+    box.innerHTML = `<button type="button" class="run-ask" data-wk="copy-post">Copy ${post.name}</button>` +
+      (c.kind === 'pull' ? `<a class="run-ask" href="${this.escapeHtml(`https://github.com/${c.owner}/${c.repo}/${changeOf(c).page}/files`)}" target="_blank" rel="noopener">Open on GitHub</a>` : '');
   }
 
   // What Find bugs said about a file of the change: on the file, or (a walk
@@ -1009,6 +1075,7 @@ export class WalkPart {
     const c = w.change;
     const repo = c.owner ? `${c.owner}/${c.repo}` : c.repo;
     const found = fileGroups(w.blocks).flatMap(g => this.bugNotes(g).map(x => `### \`${g.path}\`\n${x.text.slice(0, 1500)}`));
+    const said = talkText(this.talkOn(0, w.blocks.length - 1));
     const [before, words] = c.local && c.kind !== 'commit'
       ? c.base === 'uncommitted'
         ? ['commit', 'Commit message: In a code block, a title line under 60 characters saying what the change does, in the imperative, then a blank line and a short body on what changed and why']
@@ -1022,7 +1089,8 @@ export class WalkPart {
       `## Risks\nWhat could break and where, naming the parts.\n\n` +
       `## Before you ${before}\nA checklist ("- [ ] ...") of what to fix or check, most important first. Leave it out if there is nothing.\n\n` +
       `## ${words.split(':')[0]}\n${words.split(': ')[1]}.` +
-      (found.length ? `\n\nWhile reading, Find bugs reported the problems below. Keep the ones that still hold after seeing the whole diff:\n\n${found.join('\n\n')}` : '');
+      (found.length ? `\n\nWhile reading, Find bugs reported the problems below. Keep the ones that still hold after seeing the whole diff:\n\n${found.join('\n\n')}` : '') +
+      (said ? `\n\n${said}` : '');
     const notesEl = this.walkBody.querySelector('.walk-notes');
     notesEl.replaceChildren();
     el.disabled = true;
@@ -1033,6 +1101,7 @@ export class WalkPart {
       if (text && this.walk?.key === w.key) {
         await this.saveWalk({ ...this.walk, review: text });
         el.textContent = 'Write it again';
+        this.drawPost();
       }
     } finally {
       el.disabled = false;

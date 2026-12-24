@@ -2033,6 +2033,18 @@ button.lens-item:focus-visible {
 /* The files an answer is written from, under the question */
 .thread-read { margin: 4px 0 8px; font-size: var(--fs-sm); line-height: 1.8; color: var(--text-secondary); overflow-wrap: anywhere; }
 
+/* Review comments on the change they are about */
+.wk-said:empty { display: none; }
+.wk-said { margin: 0 0 12px; }
+.wk-thread { margin: 0 0 8px; padding: 8px 12px; background: var(--fill-hover); border-radius: var(--r-md); font-size: var(--fs-base); overflow-wrap: anywhere; }
+.wk-thread-at { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); color: var(--text-secondary); }
+.wk-thread-at a { color: var(--accent-ink); }
+.wk-say { margin-top: 6px; }
+.wk-say .md > :first-child { margin-top: 2px; }
+.wk-say .md > :last-child { margin-bottom: 0; }
+.wk-post { display: contents; }
+a.run-ask { display: inline-flex; align-items: center; text-decoration: none; }
+
 /* Why a change was made, in its author's words */
 .wk-why { margin: 0 0 12px; font-size: var(--fs-base); color: var(--text-secondary); }
 .wk-why summary { cursor: pointer; width: fit-content; min-height: 24px; }

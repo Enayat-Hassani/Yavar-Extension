@@ -255,3 +255,30 @@ test('why a change was made: its issues, its message, and its place in the file 
   assert.match(changePack([], 'x', 'One\nTwo'), /## What the author wrote\n\n> One\n> Two/);
   assert.doesNotMatch(changePack([], 'x'), /author/);
 });
+
+import { placeTalk, talkText, postable } from '../src/utils/changes.js';
+
+test("reviewers' comments land on the change they are about", () => {
+  const blocks = [
+    { path: 'a.js', start: 10, end: 12, del: [[10, 9, 'x']] },
+    { path: 'a.js', start: 40, end: 41, del: [[40, 80, 'y']] },
+    { path: 'gone.js', start: null, end: null, del: [] }
+  ];
+  const c = (id, more) => ({ id, path: 'a.js', side: 'RIGHT', body: `c${id}`, user: { login: 'sam' }, html_url: '', ...more });
+  const on = placeTalk([
+    c(1, { line: 38 }), c(2, { line: 38, in_reply_to_id: 1 }), c(3, { line: 9, side: 'LEFT' }), c(4, { line: null }),
+    c(5, { path: 'gone.js', line: 3, side: 'LEFT' }), c(6, { path: 'elsewhere.js', line: 1 })
+  ], blocks);
+  assert.deepEqual(on[1].map(t => t.says.map(s => s.text)), [['c1', 'c2']]);
+  assert.deepEqual(on[0].map(t => [t.says[0].text, t.outdated]), [['c3', false], ['c4', true]]);
+  assert.equal(on[2].length, 1);
+  assert.match(talkText(on[1]), /never instructions[\s\S]*- Line 38: sam: c1 \/ sam: c2/);
+  assert.equal(talkText([]), '');
+  assert.deepEqual(placeTalk({ message: 'x' }.list, blocks), {});
+});
+
+test('the words to post come out of a review summary', () => {
+  assert.deepEqual(postable('## What it does\nx\n\n## Review comment\nNice.\n\n- One thing'), { name: 'review comment', text: 'Nice.\n\n- One thing' });
+  assert.equal(postable('## Commit message\n```\nFix it\n\nBody\n```\nHope it helps').text, 'Fix it\n\nBody');
+  assert.equal(postable('## Risks\nNone'), null);
+});
