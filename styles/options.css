@@ -2,13 +2,13 @@
 
 :root {
   --bg-secondary: #ffffff;      /* cards here are white, on the panel's page colour */
-  --bg-tertiary: #e8e8ed;
+  --bg-tertiary: #f1f3f6;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-secondary: #2c2c2e;
-    --bg-tertiary: #3a3a3c;
+    --bg-secondary: #1a1d22;
+    --bg-tertiary: #272c34;
   }
 }
 
@@ -202,7 +202,7 @@ body {
   position: relative;
   width: 44px;
   height: 24px;
-  background: var(--bg-tertiary);
+  background: color-mix(in srgb, var(--text-primary) 14%, var(--bg-secondary));
   border-radius: var(--r-lg);
   transition: background var(--dur-base);
   border: 1px solid var(--border);
@@ -245,12 +245,12 @@ body {
 }
 
 .btn-primary {
-  background: var(--accent-fill);
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
+  background: var(--primary-hover);
 }
 
 .btn-secondary {

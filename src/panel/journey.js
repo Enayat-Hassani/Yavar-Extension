@@ -56,7 +56,7 @@ export class JourneyPart {
         await this.ensureRepoTree();
       }
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
       return;
     }
     if (!this.repoTree) {
@@ -284,7 +284,7 @@ export class JourneyPart {
   async addToOrder(input) {
     const file = input.value.trim().replace(/^\.?\//, '');
     if (!file) return;
-    if (!this.repoTree.fileSet.has(file)) { this.showNotification(`⚠️ ${file} isn't a file in this project`); return; }
+    if (!this.repoTree.fileSet.has(file)) { this.showProblem(`${file} isn't a file in this project`); return; }
     if (this.journey.path.some(p => p.file === file)) { this.showNotification(`${file} is already in the order`); return; }
     await this.editOrder(path => [...path, { file, why: '' }]);
     this.walkBody.querySelector('.jr-add-input')?.focus();

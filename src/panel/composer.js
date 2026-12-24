@@ -263,7 +263,7 @@ export class ComposerPart {
       this.hideNotification();
       this.threadInput?.focus();
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
     }
   }
 
@@ -278,7 +278,7 @@ export class ComposerPart {
         attachments: [{ filename: fname, content: text, mime: 'text/plain' }]
       });
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
     }
   }
 

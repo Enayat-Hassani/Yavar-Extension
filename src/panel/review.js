@@ -75,7 +75,7 @@ export class ReviewPart {
       try {
         if (!(await this.ensureRepoTree())) throw new Error('open a GitHub repository first');
       } catch (e) {
-        this.showNotification('⚠️ ' + e.message);
+        this.showProblem(e.message);
         return;
       }
       this.walkPanel.classList.remove('hidden');

@@ -11,18 +11,20 @@
   --cm-def: #0f68a0;
   --cm-builtin: #804fb8;
   --cm-property: #3e8087;
-  /* Apple-inspired Light Grey Palette */
-  --bg-primary: #f8f8fa;        /* Light grey background, one step lighter than Apple's #f5f5f7 */
-  --bg-secondary: #e8e8ed;      /* Lighter grey secondary */
-  --bg-tertiary: #d2d2d7;       /* Tertiary grey accent */
-  --text-primary: #1d1d1f;      /* Apple black text */
-  --text-secondary: #636368;    /* Grey text: 4.5:1 or better on every light surface */
-  --accent: #0071e3;            /* Apple blue accent */
-  --accent-hover: #0077ed;      /* Lighter blue hover */
-  --border: rgba(0, 0, 0, 0.08);/* Subtle border */
-  --success: #34c759;           /* Apple green */
-  --danger: #ff3b30;            /* Apple red */
-  --glass-bg: rgba(232, 232, 237, 0.85);
+  /* The logo's idea: ink is you, the one blue stroke is Yavar. Actions are ink
+     (--primary); blue (--accent) only says where you are, what links, and
+     where the focus is. Neutrals lean slightly blue so the two belong. */
+  --bg-primary: #fafbfc;
+  --bg-secondary: #eff1f4;
+  --bg-tertiary: #dfe2e8;
+  --text-primary: #15181e;
+  --text-secondary: #5a616e;
+  --accent: #0b6cf0;
+  --accent-hover: #0a5fd6;
+  --border: rgba(21, 28, 45, 0.1);
+  --success: #2fb457;
+  --danger: #f0392e;
+  --glass-bg: rgba(239, 241, 244, 0.85);
   --glass-blur: blur(12px);
   --surface: #ffffff;                       /* cards, panels, iframe backdrop */
   --surface-soft: rgba(255, 255, 255, 0.55);
@@ -33,13 +35,18 @@
   --fill-hover: color-mix(in srgb, var(--text-primary) 7%, transparent);
   /* Held down: one step deeper than hover */
   --fill-press: color-mix(in srgb, var(--text-primary) 12%, transparent);
-  --accent-press: color-mix(in srgb, var(--accent) 86%, black);
   /* Colour as text, 4.5:1 or better on any surface or tint. --accent, --danger
      and --success are for fills, borders and focus rings. */
-  --accent-ink: #005bb8;
-  --danger-ink: #c4201a;
+  --accent-ink: #0a57c2;
+  --danger-ink: #bd241b;
   --success-ink: #1a7436;
   --accent-fill: var(--accent);   /* behind --on-accent text */
+  /* The one solid button of a view */
+  --primary: #15181e;
+  --primary-hover: #2c313b;
+  --primary-press: #000000;
+  --on-primary: #ffffff;
+  --shadow-primary: 0 1px 2px rgba(21, 28, 45, 0.12), 0 4px 12px rgba(21, 28, 45, 0.16);
   --success-fill: #1a7f37;
   --warning: #a35600;
   /* Model marks: whose chat it is */
@@ -63,17 +70,18 @@
   --sp-4: 16px;
   --sp-5: 20px;
   --sp-6: 24px;
-  /* Shape: four radii and a pill */
+  /* Shape: six radii and a pill */
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 12px;
   --r-xl: 18px;
+  --r-2xl: 24px;                /* the message box */
   --r-pill: 999px;
   /* Elevation: resting, floating, overlay */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.1);
-  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 1px 2px rgba(21, 28, 45, 0.05), 0 1px 3px rgba(21, 28, 45, 0.04);
+  --shadow-md: 0 4px 16px rgba(21, 28, 45, 0.09);
+  --shadow-lg: 0 16px 40px rgba(21, 28, 45, 0.14), 0 2px 6px rgba(21, 28, 45, 0.06);
   /* Motion: colour changes are quick, things that appear take a beat,
      sheets and messages travel. One easing for arrivals. */
   --dur-quick: 140ms;
@@ -87,20 +95,20 @@
 /* Dark theme follows the OS, matching the embedded chat sites */
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-primary: #1c1c1e;
-    --bg-secondary: #2c2c2e;
-    --bg-tertiary: #3a3a3c;
-    --text-primary: #f5f5f7;
-    --text-secondary: #a9a9ae;
-    --accent: #0a84ff;
+    --bg-primary: #121418;
+    --bg-secondary: #1f2329;
+    --bg-tertiary: #2d323a;
+    --text-primary: #eef0f4;
+    --text-secondary: #a0a7b4;
+    --accent: #3d95ff;
     --accent-hover: #0c78e8;
-    --border: rgba(255, 255, 255, 0.1);
+    --border: rgba(226, 234, 255, 0.11);
     --success: #30d158;
     --danger: #ff453a;
-    --glass-bg: rgba(44, 44, 46, 0.85);
-    --surface: #2c2c2e;
-    --surface-soft: rgba(255, 255, 255, 0.06);
-    --surface-glass: rgba(44, 44, 46, 0.94);
+    --glass-bg: rgba(31, 35, 41, 0.85);
+    --surface: #1a1d22;
+    --surface-soft: rgba(226, 234, 255, 0.04);
+    --surface-glass: rgba(26, 29, 34, 0.94);
     --cm-keyword: #ff7ab2;
     --cm-string: #ff8170;
     --cm-comment: #8d9aa6;
@@ -109,10 +117,15 @@
     --cm-builtin: #dabaff;
     --cm-property: #78c2b3;
     --warning: #ffb340;
-    --accent-ink: #5aabff;
+    --accent-ink: #6db2ff;
     --danger-ink: #ff7a70;
     --success-ink: #30d158;
     --accent-fill: #0a6fd8;
+    --primary: #eef0f4;
+    --primary-hover: #ffffff;
+    --primary-press: #c9ced8;
+    --on-primary: #15181e;
+    --shadow-primary: 0 1px 2px rgba(0, 0, 0, 0.4);
     --success-fill: #23803f;
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);

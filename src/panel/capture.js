@@ -77,7 +77,7 @@ export class CapturePart {
 
   captureLastAnswer() {
     if (!this.aiFrame || !this.aiFrame.contentWindow) {
-      this.showNotification('⚠️ No AI chat loaded to capture from');
+      this.showProblem('No AI chat loaded to capture from');
       return;
     }
 
@@ -88,7 +88,7 @@ export class CapturePart {
     this._captureTimeout = setTimeout(() => {
       if (this._pendingCaptureId === requestId) {
         this._pendingCaptureId = null;
-        this.showNotification('⚠️ Could not read the answer. Let it finish, then retry.');
+        this.showProblem('Could not read the answer. Let it finish, then retry.');
       }
     }, 4000);
 
@@ -101,7 +101,7 @@ export class CapturePart {
 
     let answer = (data.text || '').trim();
     if (!answer) {
-      this.showNotification('⚠️ The answer looked empty');
+      this.showProblem('The answer looked empty');
       return;
     }
     if (answer.length > 100000) answer = answer.slice(0, 100000) + '\n\n…[truncated]';

@@ -16,7 +16,7 @@ export class LabsPart {
       this.setView('app');
       this.threadInput.focus();
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
     }
   }
 
@@ -64,7 +64,7 @@ export class LabsPart {
       const added = await addToMorfia(file, { base, token: morfiaToken });
       this.showNotification(`${added.already ? 'Already in Morfia' : 'Added to Morfia'}: ${added.title}`);
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
     }
   }
 }

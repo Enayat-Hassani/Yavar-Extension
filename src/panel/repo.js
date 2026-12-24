@@ -320,7 +320,7 @@ export class RepoPart {
       } });
       await this.showReaderTab();
     } catch (e) {
-      this.showNotification('⚠️ Could not open ' + path.split('/').pop() + ': ' + e.message);
+      this.showProblem('Could not open ' + path.split('/').pop() + ': ' + e.message);
     }
   }
 
@@ -374,11 +374,11 @@ export class RepoPart {
   async quickAddActiveFile(mode = null) {
     try {
       if (!(await this.ensureRepoTree()) || !this.activeRepoFile) {
-        this.showNotification('⚠️ Open a file on GitHub first');
+        this.showProblem('Open a file on GitHub first');
         return;
       }
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
       return;
     }
     const { path, lines } = this.activeRepoFile;
@@ -662,11 +662,10 @@ export class RepoPart {
       await this.markRead(files.map(f => f.path));
       this._readingContext = { label: repoName, ts: Date.now() };
       const size = `~${formatCount(estimateTokens(totalChars))} tokens`;
-      this.showNotification(failed.length
-        ? `⚠️ Sent ${files.length}, skipped ${failed.length} (${failed[0].error})`
-        : `📎 ${question ? 'Sent' : 'Attached'} ${files.length === 1 ? files[0].path.split('/').pop() : files.length + ' files'} (${size})`);
+      if (failed.length) this.showProblem(`Sent ${files.length}, skipped ${failed.length} (${failed[0].error})`);
+      else this.showNotification(`${question ? 'Sent' : 'Attached'} ${files.length === 1 ? files[0].path.split('/').pop() : files.length + ' files'} (${size})`);
     } catch (e) {
-      this.showNotification('⚠️ Could not read: ' + e.message);
+      this.showProblem('Could not read: ' + e.message);
     } finally {
       this._sendingFiles = false;
       }

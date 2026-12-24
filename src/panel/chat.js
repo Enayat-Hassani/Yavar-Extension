@@ -125,7 +125,7 @@ export class ChatPart {
       }
       if (!ok && !this._tempWarned) {
         this._tempWarned = true;
-        this.showNotification("⚠️ Gemini's temporary chat button wasn't found, so this chat is a normal one");
+        this.showProblem("Gemini's temporary chat button wasn't found, so this chat is a normal one");
       }
       this._chatIsTemp = ok;
       return;
@@ -544,7 +544,7 @@ export class ChatPart {
         const msg = data.reason === 'no-messages'
           ? 'No answer found yet — ask something first'
           : 'Could not read the answer';
-        this.showNotification('⚠️ ' + msg);
+        this.showProblem(msg);
       }
 
       if (/^YAVAR_(TO_NOTES|COPY)$/.test(data.action || '')) {

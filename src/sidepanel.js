@@ -854,7 +854,7 @@ class YavarSidePanel {
     if (items.length) {
       const chips = document.createElement('div');
       chips.className = 'thread-q-items';
-      chips.textContent = items.map(i => '📎 ' + i.label).join('   ');
+      chips.innerHTML = items.map(i => `<span>${icon('clip', 12)}${this.escapeHtml(i.label)}</span>`).join('');
       q.prepend(chips);
     }
     this.threadBody.appendChild(q);
@@ -889,8 +889,9 @@ class YavarSidePanel {
   }
 
   // `undo`: a button that takes back what the message says was done
-  showNotification(text, { undo = null } = {}) {
+  showNotification(text, { undo = null, problem = false } = {}) {
     this.notificationText.textContent = text;
+    this.notificationBar.classList.toggle('is-problem', problem);
     this.notificationBar.classList.remove('hidden');
     // Above the message box or a sheet's dock, so it covers neither them nor the header
     const under = [...document.querySelectorAll('.sheet:not(.hidden)')].at(-1)?.querySelector('.wk-dock')
@@ -901,7 +902,12 @@ class YavarSidePanel {
 
     // Restart the timer so a newer message isn't hidden by an older one's timeout
     clearTimeout(this._notificationTimer);
-    this._notificationTimer = setTimeout(() => this.hideNotification(), undo ? 10000 : 4000);
+    this._notificationTimer = setTimeout(() => this.hideNotification(), undo ? 10000 : problem ? 7000 : 4000);
+  }
+
+  // Something didn't work: marked, and up longer
+  showProblem(text) {
+    this.showNotification(text.charAt(0).toUpperCase() + text.slice(1), { problem: true });
   }
 
   hideNotification() {

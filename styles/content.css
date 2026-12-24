@@ -42,7 +42,7 @@
   background: transparent;
   border: none;
   border-radius: 8px;
-  color: #1d1d1f;
+  color: #15181e;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease, transform 0.08s ease;
   pointer-events: auto !important;
@@ -50,26 +50,26 @@
 }
 
 .yavar-menu-btn:hover {
-  background: rgba(0, 113, 227, 0.1);
-  color: #0071e3;
+  background: rgba(11, 108, 240, 0.1);
+  color: #0b6cf0;
 }
 
 .yavar-menu-btn:active {
   transform: scale(0.92);
-  background: rgba(0, 113, 227, 0.16);
+  background: rgba(11, 108, 240, 0.16);
 }
 
 .yavar-menu-btn.primary {
-  color: #0071e3;
+  color: #0b6cf0;
 }
 
 .yavar-menu-btn.primary:hover {
-  background: #0071e3;
+  background: #0b6cf0;
   color: #fff;
 }
 
 .yavar-menu-btn.primary:active {
-  background: #0063c7;
+  background: #0a5fd6;
 }
 
 .yavar-menu-btn svg {
@@ -125,7 +125,7 @@
   background: transparent;
   border: none;
   border-radius: 7px;
-  color: #1d1d1f;
+  color: #15181e;
   font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   text-align: left;
   cursor: pointer;
@@ -133,8 +133,8 @@
 }
 
 .yavar-menu-item:hover {
-  background: rgba(0, 113, 227, 0.1);
-  color: #0071e3;
+  background: rgba(11, 108, 240, 0.1);
+  color: #0b6cf0;
 }
 
 .yavar-menu-item-icon {
@@ -152,7 +152,7 @@
 
 .yavar-menu-btn:focus-visible,
 .yavar-menu-item:focus-visible {
-  outline: 2px solid #0071e3;
+  outline: 2px solid #0b6cf0;
   outline-offset: 1px;
 }
 
@@ -167,15 +167,15 @@
     border-color: rgba(255, 255, 255, 0.1);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   }
-  .yavar-menu-btn { color: #f5f5f7; }
-  .yavar-menu-btn:hover { background: rgba(10, 132, 255, 0.22); color: #409cff; }
-  .yavar-menu-btn.primary { color: #409cff; }
-  .yavar-menu-btn.primary:hover { background: #0a84ff; color: #fff; }
+  .yavar-menu-btn { color: #eef0f4; }
+  .yavar-menu-btn:hover { background: rgba(61, 149, 255, 0.22); color: #6db2ff; }
+  .yavar-menu-btn.primary { color: #6db2ff; }
+  .yavar-menu-btn.primary:hover { background: #3d95ff; color: #fff; }
   .yavar-menu-more {
     background: rgba(40, 40, 44, 0.98);
     border-color: rgba(255, 255, 255, 0.1);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   }
-  .yavar-menu-item { color: #f5f5f7; }
-  .yavar-menu-item:hover { background: rgba(10, 132, 255, 0.22); color: #409cff; }
+  .yavar-menu-item { color: #eef0f4; }
+  .yavar-menu-item:hover { background: rgba(61, 149, 255, 0.22); color: #6db2ff; }
 }

@@ -16,7 +16,7 @@ export class NotesPart {
     return this.notesTurn(async () => {
       if (!this.notesOpen || !this._notesReady) await this.readNotes();
       if (!this._notesReady) {
-        this.showNotification("⚠️ Your notes couldn't be read, so nothing was added");
+        this.showProblem("Your notes couldn't be read, so nothing was added");
         return false;
       }
       return this.appendNote(entry);
@@ -104,7 +104,7 @@ export class NotesPart {
       await chrome.storage.local.set({ yavarNotes: this.cmEditor.getValue(), yavarNotesBy: this._notesBy });
       return true;
     } catch (e) {
-      this.showNotification(`⚠️ Your notes weren't saved: ${e.message}`);
+      this.showProblem(`Your notes weren't saved: ${e.message}`);
       return false;
     }
   }

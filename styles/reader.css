@@ -131,7 +131,7 @@ body {
   cursor: pointer;
 }
 .rd-btn:hover { background: var(--band); }
-.rd-btn-primary { color: var(--on-accent); background: var(--accent-fill); }
+.rd-btn-primary { color: var(--on-primary); background: var(--primary); }
 .rd-btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, black); }
 .rd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rd-btn[hidden] { display: none; }

@@ -194,7 +194,7 @@ function injectPicker() {
   // The picked (or hovered) box; its huge shadow dims everything else
   const box = document.createElement('div');
   box.style.cssText = `
-    position: absolute; border: 2px solid #0071e3; background: rgba(0, 113, 227, 0.08);
+    position: absolute; border: 2px solid #0b6cf0; background: rgba(11, 108, 240, 0.08);
     box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35); border-radius: 4px; display: none; pointer-events: none;
   `;
   overlay.appendChild(box);
@@ -202,7 +202,7 @@ function injectPicker() {
   const tag = document.createElement('div');
   tag.style.cssText = `
     position: absolute; display: none; padding: 2px 7px; border-radius: 5px; pointer-events: none;
-    background: #0071e3; color: #fff; font: 600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #0b6cf0; color: #fff; font: 600 11px/18px -apple-system, BlinkMacSystemFont, sans-serif;
     white-space: nowrap;
   `;
   overlay.appendChild(tag);
@@ -238,7 +238,7 @@ function injectPicker() {
     return b;
   };
   const cancelBtn = barBtn('✕', 'Cancel (Esc)', 'transparent');
-  const okBtn = barBtn('✓', 'Use this (Enter)', '#0071e3');
+  const okBtn = barBtn('✓', 'Use this (Enter)', '#0b6cf0');
   overlay.appendChild(bar);
 
   let startX, startY, dragging = false, moved = false;

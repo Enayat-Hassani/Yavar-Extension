@@ -66,7 +66,7 @@ export class WalkPart {
     } catch (e) {
       await this.pruneWalks({ force: true });
       try { await chrome.storage.local.set({ [key]: value }); } catch (e2) {
-        this.showNotification(`⚠️ Your place in this walk wasn't saved: ${e2.message}`);
+        this.showProblem(`Your place in this walk wasn't saved: ${e2.message}`);
       }
     }
   }
@@ -100,11 +100,11 @@ export class WalkPart {
   async walkActiveFile() {
     try {
       if (!(await this.ensureRepoTree()) || !this.activeRepoFile) {
-        this.showNotification('⚠️ Open a file on GitHub first');
+        this.showProblem('Open a file on GitHub first');
         return;
       }
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
       return;
     }
     const { path, lines } = this.activeRepoFile;
@@ -387,7 +387,7 @@ export class WalkPart {
       try {
         if (!(await this.restoreSource(repo))) this.showNotification(`Open the ${repo.repo} folder again for the reader to follow`);
       } catch (e) {
-        this.showNotification(`⚠️ Could not load ${repo.name}: ${e.message}`);
+        this.showProblem(`Could not load ${repo.name}: ${e.message}`);
       }
     }
     this.walkView = 'file';
@@ -912,7 +912,7 @@ export class WalkPart {
         notesEl.appendChild(wait);
         wait.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         let reply = null;
-        try { reply = await this.askInPanel(prompt, { via: 'chat', topic }); } catch (err) { wait.querySelector('.answer-status').textContent = '⚠️ ' + err.message; return; }
+        try { reply = await this.askInPanel(prompt, { via: 'chat', topic }); } catch (err) { wait.querySelector('.answer-status').textContent = err.message; return; }
         wait.remove();
         const quiz = parseQuiz(reply);
         const note = quiz ? { label, quiz } : { label, text: reply };
@@ -1162,7 +1162,7 @@ export class WalkPart {
   async walkActiveDiff() {
     const gh = await this.getActiveGitHub();
     if (!gh || (gh.kind !== 'pull' && gh.kind !== 'commit')) {
-      this.showNotification('⚠️ Open a pull request or commit on GitHub first');
+      this.showProblem('Open a pull request or commit on GitHub first');
       return;
     }
     await this.walkChange({ ...gh, title: (gh.title || '').split(' · ')[0].trim() });
@@ -1198,7 +1198,7 @@ export class WalkPart {
       });
       this.showNotification(`🔀 Sent the ${label} diff (${files} file${files === 1 ? '' : 's'}, ~${formatCount(estimateTokens(body.length))} tokens)`);
     } catch (e) {
-      this.showNotification('⚠️ Could not get the diff: ' + e.message);
+      this.showProblem('Could not get the diff: ' + e.message);
     }
   }
 

@@ -8,6 +8,13 @@ import { message } from '../utils/states.js';
 const PAGE = 60;
 const PREVIEW = 400;
 
+// "Today, 14:05", "22 Dec", or with the year when it isn't this one
+export function savedOn(ts, now = new Date()) {
+  const d = new Date(ts);
+  if (d.toDateString() === now.toDateString()) return `Today, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+}
+
 export class HistoryPart {
   // History is kept in memory after the first read (it can be several MB);
   // writes go through setHistory, and changes from another Yavar window come
@@ -38,9 +45,9 @@ export class HistoryPart {
       return true;
     } catch (e) {
       console.error('[Yavar] Failed to save the answer:', e);
-      this.showNotification(/quota/i.test(e.message)
-        ? "⚠️ Not saved: Yavar's storage is full. Export the Library, then delete some answers"
-        : `⚠️ The answer wasn't saved: ${e.message}`);
+      this.showProblem(/quota/i.test(e.message)
+        ? "Not saved: Yavar's storage is full. Export the Library, then delete some answers"
+        : `The answer wasn't saved: ${e.message}`);
       return false;
     }
   }
@@ -67,7 +74,7 @@ export class HistoryPart {
     try {
       await this.setHistory([...now, ...gone.filter(e => !have.has(e.id))].sort((a, b) => (b.ts || 0) - (a.ts || 0)));
     } catch (e) {
-      this.showNotification(`⚠️ Couldn't bring them back: ${e.message}`);
+      this.showProblem(`Couldn't bring them back: ${e.message}`);
     }
     this.renderHistory();
   }
@@ -118,7 +125,7 @@ export class HistoryPart {
 
     const shown = Math.max(PAGE, this._historyShown || 0);
     this.historyList.innerHTML = filtered.slice(0, shown).map(e => {
-      const date = new Date(e.ts).toLocaleString();
+      const date = savedOn(e.ts);
       const answer = e.answer || '';
       const promptLine = e.prompt
         ? `<div class="history-prompt" title="${this.escapeHtml(e.prompt)}">${this.escapeHtml(e.prompt.slice(0, 140))}</div>`
@@ -128,7 +135,7 @@ export class HistoryPart {
           <div class="history-meta">
             <span class="history-platform">${this.escapeHtml(e.platform || 'AI')}</span>
             ${e.topic ? `<button class="history-topic" data-topic="${this.escapeHtml(e.topic)}" title="Show answers about ${this.escapeHtml(e.topic)}">${this.escapeHtml(e.topic)}</button>` : ''}
-            <span class="history-date">${date}</span>
+            <time class="history-date" title="${new Date(e.ts).toLocaleString()}">${date}</time>
           </div>
           ${promptLine}
           <div class="history-answer md" data-act="expand" data-id="${e.id}">${this.savedMarkdown(answer, true)}</div>
