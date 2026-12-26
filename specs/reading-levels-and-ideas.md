@@ -23,7 +23,7 @@ A composer tool, built like the IELTS coach (`utils/ideas.js` + `startIdeas`/`id
 
 1. **Scan** (you type the topic): search the web widely: what exists, adjacent fields, constraints, failures. Numbered findings.
 2. **Diverge** (runs on its own after 1): about six named methods (distant analogy and nature, reverse the assumptions, TRIZ contradictions, combine two unrelated findings, first principles, extreme user), 2–3 ideas each, each citing a finding; nothing round 1 found already existing. Numbered ideas.
-3. **Critique** (you pick the ideas or directions to develop): check on the web whether each exists, score novelty and feasibility, drop the generic.
+3. **Critique** (you pick the ideas or directions to develop): state the purpose of the ideas and pick criteria for it (novelty only when originality is the point); check on the web whether each exists; split criteria into gates (rule out) and rankers (order); drop the generic. Changed 2026-11-02: it scored novelty and feasibility for every topic, which wrongly dropped portfolio ideas that already had prior art.
 4. **Deepen** (runs on its own after 3): top 3, how it works, a test within a week, the riskiest assumption.
 
 Decisions made without an answer from Enayat (asked, not answered): pause after round 2 for the pick (option B); "the language" read as plainer wording of explanations.

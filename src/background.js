@@ -432,3 +432,17 @@ function injectPicker() {
 }
 
 console.log('[Yavar] Background service worker initialized');
+
+// Claude Code's job bridge (scripts/image-bridge.mjs) only works while the panel is open.
+// When a job is waiting and nobody has asked for it, open the panel in a background tab.
+chrome.alarms.create('bridge-wake', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(async ({ name }) => {
+  if (name !== 'bridge-wake') return;
+  try {
+    const res = await fetch('http://127.0.0.1:47615/panel-wanted');
+    if (res.status !== 200) return;
+    const url = chrome.runtime.getURL('sidepanel.html');
+    if ((await chrome.tabs.query({ url })).length) return;
+    await chrome.tabs.create({ url, active: false });
+  } catch (e) { /* no server running */ }
+});
