@@ -1363,10 +1363,10 @@ export class WalkPart {
     let imports = [];
     const importedBy = [];
     try {
-      imports = resolveImports(extractImports(await this.readRepoFile(path), path), path, fileSet);
+      imports = resolveImports(extractImports(await this.readRepoFile(path), path), path, fileSet, this.repoTree.repo);
       const others = (j?.path || []).map(p => p.file).filter(f => f !== path);
       for (const f of (await this.fetchRepoFilesMany(others)).filter(f => !f.error)) {
-        if (resolveImports(extractImports(f.content, f.path), f.path, fileSet).includes(path)) importedBy.push(f.path);
+        if (resolveImports(extractImports(f.content, f.path), f.path, fileSet, this.repoTree.repo).includes(path)) importedBy.push(f.path);
       }
     } catch (e) { /* suggestions from the reading order alone */ }
     const done = new Set([...(j?.done || []), path]);

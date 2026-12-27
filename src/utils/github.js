@@ -155,6 +155,20 @@ export function isReadablePath(path) {
   return !NOISE_DIRS.some(d => p.startsWith(d) || p.includes('/' + d));
 }
 
+// Beside the project's own code: tests anywhere, and examples, docs, scripts
+// and tool settings near the top. (Deeper, "example" is often part of a Java
+// package: com/example/shop.)
+export function isSidePath(path) {
+  const name = path.split('/').pop();
+  return /(^|\/)(tests?|__tests__|test-d|testdata|testing|specs?|e2e|fixtures?|mocks?|__mocks__|testFixtures)\//i.test(path) ||
+    /(^|\/)\.[^/]+\//.test(path) ||
+    /^([^/]+\/)?(examples?|docs?|documentation|benchmarks?|scripts?|samples?|stubs|config-stubs)\//i.test(path) || /^(hack|tools?|ci)\//.test(path) ||
+    /([._-](test|tests|spec)\.\w+$)|^test_|^conftest\.py$/i.test(name) || /[a-z]Tests?\.\w+$/.test(name);
+}
+
+export const isCodePath = (path) =>
+  /\.([cm]?[jt]sx?|vue|svelte|astro|py|go|rs|java|kts?|scala|groovy|rb|php|cs|fs|c|h|cc|cpp|hpp|m|mm|swift|dart|lua|ex|exs|erl|hs|clj|pl|r|jl|zig|sh|sql|html?|s?css|less|erb|twig)$/i.test(path);
+
 // Rough token estimate (~4 chars/token for code and English).
 export function estimateTokens(chars) {
   return Math.ceil((chars || 0) / 4);
@@ -214,9 +228,70 @@ export function extractImports(content, path) {
   } else if (['c', 'h', 'cpp', 'cc', 'hpp'].includes(ext)) {
     for (const m of content.matchAll(/#include\s+"([^"]+)"/g)) add(m[1]);
   } else if (ext === 'rs') {
-    for (const m of content.matchAll(/^\s*(?:pub\s+)?mod\s+(\w+)\s*;/gm)) add('mod:' + m[1]);
+    for (const m of content.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/gm)) add('mod:' + m[1]);
+    for (const m of content.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+((?:crate|super|self)\b[^;]*);/gm)) rustPaths(m[1]).forEach(u => add('use:' + u));
+  } else if (['java', 'kt', 'kts', 'scala', 'groovy'].includes(ext)) {
+    for (const m of content.matchAll(/^\s*import\s+(?:static\s+)?([\w.]+)/gm)) add(m[1]);
+    typeNames(content).forEach(n => add('type:' + n));
+  } else if (ext === 'cs' || ext === 'swift') {
+    // Neither names the files it uses: only their types
+    typeNames(content).forEach(n => add('type:' + n));
+  } else if (ext === 'go') {
+    for (const m of content.matchAll(/^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"/gm)) add(m[1]);
+    for (const m of content.matchAll(/^\s*import\s*\(([^)]*)\)/gm)) {
+      for (const q of m[1].matchAll(/^\s*(?:[\w.]+\s+)?"([^"]+)"/gm)) add(q[1]);
+    }
+  } else if (ext === 'rb') {
+    for (const m of content.matchAll(/^\s*require_relative\s*\(?\s*['"]([^'"]+)['"]/gm)) add('./' + m[1]);
+    for (const m of content.matchAll(/^\s*require\s*\(?\s*['"]([^'"]+)['"]/gm)) add(m[1]);
+  } else if (ext === 'php') {
+    for (const m of content.matchAll(/^\s*use\s+(?:function\s+|const\s+)?\\?([\w\\]+)(?:\{([^}]*)\})?/gm)) {
+      if (m[2]) m[2].split(',').forEach(n => add(m[1] + n.trim().split(/\s/)[0]));
+      else add(m[1]);
+    }
+    for (const m of content.matchAll(/\b(?:require|include)(?:_once)?\b[^;'"]*['"]([^'"]+\.php)['"]/g)) add('./' + m[1].replace(/^\//, ''));
+    typeNames(content).forEach(n => add('type:' + n));
   }
   return [...specs];
+}
+
+// "crate::{a::{b, c}, d as e}" is crate::a::b, crate::a::c and crate::d
+function rustPaths(use) {
+  const out = [];
+  const outer = [''];
+  let path = '';
+  const end = () => { if (path) out.push(outer.at(-1) + path); path = ''; };
+  for (const t of use.match(/[\w:]+|[{},]/g) || []) {
+    if (t === '{') { outer.push(outer.at(-1) + path); path = ''; }
+    else if (t === '}') { end(); if (outer.length > 1) outer.pop(); }
+    else if (t === ',') end();
+    else path = path || t;   // what follows "as" is only its name here
+  }
+  end();
+  return out;
+}
+
+// The capitalised names a file uses, outside its comments and strings
+function typeNames(content) {
+  const code = content.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, ' ');
+  return new Set(code.match(/\b[A-Z]\w+\b/g) || []);
+}
+
+// Files by name and by folder, made once per project
+const fileIndexes = new WeakMap();
+function fileIndex(fileSet) {
+  let index = fileIndexes.get(fileSet);
+  if (!index) {
+    index = { names: new Map(), dirs: new Map() };
+    const put = (map, key, p) => (map.has(key) ? map.get(key).push(p) : map.set(key, [p]));
+    for (const p of fileSet) {
+      const cut = p.lastIndexOf('/');
+      put(index.names, p.slice(cut + 1), p);
+      put(index.dirs, cut < 0 ? '' : p.slice(0, cut), p);
+    }
+    fileIndexes.set(fileSet, index);
+  }
+  return index;
 }
 
 // The definitions in a file, as [{ line, kind, name }], for a long file whose
@@ -253,8 +328,9 @@ function joinPath(dir, rel) {
   return parts.join('/');
 }
 
-// Map import specifiers to files that exist in the repo tree.
-export function resolveImports(specs, fromPath, fileSet) {
+// Map import specifiers to files that exist in the repo tree. `repo`: the
+// repository's name, which Go puts in the paths of its own packages.
+export function resolveImports(specs, fromPath, fileSet, repo = '') {
   const dir = fromPath.includes('/') ? fromPath.slice(0, fromPath.lastIndexOf('/')) : '';
   const ext = (fromPath.split('.').pop() || '').toLowerCase();
   const found = new Set();
@@ -268,8 +344,62 @@ export function resolveImports(specs, fromPath, fileSet) {
   const JS_SUFFIXES = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte',
     '/index.ts', '/index.tsx', '/index.js', '/index.jsx'];
 
+  // The one file whose path ends with these names ("org/shop/Cart.java"),
+  // wherever the project keeps its source; several matches are no match
+  const bySuffix = (tail) => {
+    const hits = (fileIndex(fileSet).names.get(tail.split('/').pop()) || []).filter(p => p === tail || p.endsWith('/' + tail));
+    if (hits.length === 1) found.add(hits[0]);
+    return hits.length === 1;
+  };
+
   for (const spec of specs) {
-    if (ext === 'py') {
+    if (spec.startsWith('type:')) {
+      // A type is in the file of its name: beside this one (Java and Kotlin
+      // import nothing from their own package), or anywhere for C# and Swift
+      const file = `${spec.slice(5)}.${ext}`;
+      if (!tryPaths(joinPath(dir, file), ['']) && (ext === 'cs' || ext === 'swift')) bySuffix(file);
+    } else if (['java', 'kt', 'kts', 'scala', 'groovy'].includes(ext)) {
+      // a.b.Cart, or something inside it (a.b.Cart.Item, a static import)
+      const names = spec.split('.');
+      for (let n = names.length; n >= Math.max(2, names.length - 2); n--) {
+        const base = names.slice(0, n).join('/');
+        if (['java', 'kt', 'scala', 'groovy'].some(e => bySuffix(`${base}.${e}`))) break;
+      }
+    } else if (ext === 'go') {
+      // "github.com/owner/repo/render" is the folder render/. Only the path
+      // of this repository counts: other libraries have a render/ too.
+      const names = spec.split('/');
+      const at = repo ? names.indexOf(repo) : -1;
+      if (at < 1) continue;
+      const folder = names.slice(at + 1).filter((n, i) => i || !/^v\d+$/.test(n)).join('/');
+      const { dirs } = fileIndex(fileSet);
+      const files = (dirs.get(folder) || []).filter(p => p.endsWith('.go') && !p.endsWith('_test.go') && !p.endsWith('/doc.go'));
+      // shortcut: a package is a folder, so the file named like it stands for
+      // it, else its first three; the names used would tell which it is
+      const main = files.find(p => p.split('/').pop() === `${folder.split('/').pop()}.go`);
+      (main ? [main] : files.sort().slice(0, 3)).forEach(p => found.add(p));
+    } else if (ext === 'rb' && !spec.startsWith('.')) {
+      ['lib/', '', 'app/'].some(root => tryPaths(root + spec, ['.rb']));
+    } else if (ext === 'rb') {
+      tryPaths(joinPath(dir, spec), ['.rb', '']);
+    } else if (ext === 'php' && !spec.startsWith('.')) {
+      // App\Models\User is app/Models/User.php: the namespace's own start is
+      // named in composer.json, so it is dropped until one file fits
+      const names = spec.split('\\').filter(Boolean);
+      for (let i = 0; i < names.length - 1; i++) if (bySuffix(names.slice(i).join('/') + '.php')) break;
+    } else if (spec.startsWith('use:')) {
+      const names = spec.slice(4).split('::').filter(Boolean);
+      const cut = `/${fromPath}`.lastIndexOf('/src/');
+      const crate = cut < 0 ? '' : fromPath.slice(0, cut + 3);
+      // A module's children are beside mod.rs, main.rs and lib.rs, else in its own folder
+      let base = /(^|\/)(mod|main|lib)\.rs$/.test(fromPath) ? dir : fromPath.replace(/\.rs$/, '');
+      while (/^(crate|self|super)$/.test(names[0])) {
+        const word = names.shift();
+        if (word === 'crate') base = crate;
+        if (word === 'super') base = base.includes('/') ? base.slice(0, base.lastIndexOf('/')) : '';
+      }
+      for (let n = names.length; n > 0; n--) if (tryPaths(joinPath(base, names.slice(0, n).join('/')), ['.rs', '/mod.rs'])) break;
+    } else if (ext === 'py') {
       // Relative: leading dots climb packages; absolute: try from root and src/
       const dots = spec.match(/^\.*/)[0].length;
       const mod = spec.slice(dots).replace(/\./g, '/');
@@ -320,7 +450,7 @@ export function suggestStartFiles(paths, limit = 6) {
 
   const entryRe = /^(main|index|app|server|cli|__main__|lib|mod|program|manage|background)\.(py|js|ts|tsx|jsx|go|rs|java|kt|rb|php|cs|swift|dart|mjs)$/i;
   const entries = files
-    .filter(p => entryRe.test(p.split('/').pop()) && depth(p) <= 3)
+    .filter(p => entryRe.test(p.split('/').pop()) && !isSidePath(p) && !/^config\//i.test(p))
     .sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
   push(entries.slice(0, 3));
 

@@ -39,6 +39,12 @@ export function fileList(paths, question, maxLines = 500) {
     (near.length ? `\n\nFiles whose paths match the question:\n${near.join('\n')}` : '');
 }
 
+// What searchFiles (utils/search.js) found, as the finder sees it
+export function textMatches(hits) {
+  return hits.length ? `\n\nFiles whose text matches the question, with lines from them:\n` +
+    hits.map(h => [h.path, ...h.lines.map(l => `    ${l.n}: ${l.text.replaceAll('```', "'''")}`)].join('\n')).join('\n') : '';
+}
+
 export const MAX_FOUND = 6;
 
 export function finderPrompt({ repo, brief = '', list, question }) {
@@ -49,8 +55,9 @@ export function finderPrompt({ repo, brief = '', list, question }) {
 }
 
 // The files a finder's reply names, as real paths. Some models leave out
-// "NEED:" and just list paths; with none at all, names that match the question.
-export function foundFiles(reply, fileSet, question) {
+// "NEED:" and just list paths; with none at all, the files a search
+// found (`hits`), or names that match the question.
+export function foundFiles(reply, fileSet, question, hits = []) {
   const asked = neededFiles(reply, fileSet, MAX_FOUND);
   if (asked.length) return asked;
   const listed = [];
@@ -59,6 +66,7 @@ export function foundFiles(reply, fileSet, question) {
     if (path && !listed.includes(path) && isReadablePath(path) && !isSecretPath(path)) listed.push(path);
   }
   if (listed.length) return listed.slice(0, MAX_FOUND);
+  if (hits.length) return hits.slice(0, 4);
   return likelyFiles([...fileSet].filter(p => isReadablePath(p) && !isSecretPath(p)), question, 4);
 }
 

@@ -2,6 +2,7 @@
 // file picker.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
+import { filesWith } from '../utils/search.js';
 import { suggestActions, actionPrompt } from '../utils/actions.js';
 import { icon } from '../utils/icons.js';
 import { waiting, message } from '../utils/states.js';
@@ -344,6 +345,7 @@ export class ComposerPart {
       const file = e.target.closest('[data-pk-file]');
       if (e.target.closest('[data-pk-retry]')) { this.openPicker(this._pk.source); return; }
       if (e.target.closest('[data-pk-clear]')) { this.pickerSearch.value = ''; this._pk.q = ''; this.renderPicker(); this.pickerSearch.focus(); return; }
+      if (e.target.closest('[data-pk-inside]')) { this.searchInside(); return; }
       const local = e.target.closest('[data-pk-local]');
       if (local) { this.openPicker('local', { choose: local.dataset.pkLocal === 'choose' }); return; }
       if (dir) {
@@ -423,9 +425,19 @@ export class ComposerPart {
         .filter(([p, lp, ln]) => lp.includes(q) && isReadablePath(p))
         .sort((a, b) => (b[2].startsWith(q) - a[2].startsWith(q)) || a[0].length - b[0].length)
         .slice(0, 150);
-      html = hits.length
-        ? hits.map(([p]) => fileRow(p, p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')).join('')
-        : message(`No files match “${this.pickerSearch.value}”`, { actions: [{ label: 'Clear the search', attr: 'data-pk-clear' }] });
+      const typed = this.pickerSearch.value.trim();
+      const text = this._pk.text;
+      const inside = text ? filesWith(text, q).filter(h => t.fileSet.has(h.path)) : [];
+      html = hits.map(([p]) => fileRow(p, p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')).join('');
+      if (inside.length) html += `<div class="pk-section">Inside the files</div>` + inside.map(h => fileRow(h.path, `${h.n}: ${h.text}`)).join('');
+      // Names are searched as you type; the text once asked, since a GitHub
+      // project has to be downloaded for it
+      if (this._pk.reading) html += waiting('Searching inside the files…', { rows: 2 });
+      else if (this._pk.insideError) html += message(this._pk.insideError);
+      else if (!text) html = html
+        ? `${html}<button type="button" class="pk-inside" data-pk-inside>Search inside the files for “${this.escapeHtml(typed)}”</button>`
+        : message(`No file is named “${typed}”`, { actions: [{ label: 'Search inside the files', attr: 'data-pk-inside' }, { label: 'Clear the search', attr: 'data-pk-clear' }] });
+      else if (!html) html = message(`Nothing named or containing “${typed}”`, { actions: [{ label: 'Clear the search', attr: 'data-pk-clear' }] });
     } else {
       // Breadcrumbs: repo / folder / sub-folder
       const parts = dir ? dir.split('/') : [];
@@ -434,6 +446,7 @@ export class ComposerPart {
         ...parts.map((name, i) => `<span aria-hidden="true">/</span><button type="button" data-pk-dir="${this.escapeHtml(parts.slice(0, i + 1).join('/'))}"${i === parts.length - 1 ? ' aria-current="true"' : ''}>${this.escapeHtml(name)}</button>`)].join('');
 
       if (!dir) {
+        if (this.cutNote()) html += `<p class="cut-note">${this.escapeHtml(this.cutNote())}</p>`;
         const tabFile = this.activeRepoFile?.path;
         const start = suggestStartFiles([...t.fileSet], 5).filter(p => p !== tabFile);
         const picks = [tabFile, ...start].filter(Boolean);
@@ -460,6 +473,24 @@ export class ComposerPart {
     this.updatePickerFoot();
   }
 
+  // The text of the project's files, read once for this opening of the picker
+  async searchInside() {
+    const pk = this._pk;
+    if (pk.reading || pk.text) return;
+    pk.reading = true;
+    this.renderPicker();
+    try {
+      pk.text = await this.projectText();
+      if (!pk.text) pk.insideError = 'This project is too big to search inside its files. Names still work.';
+    } catch (e) {
+      pk.insideError = `Couldn't search inside the files: ${e.message}`;
+    }
+    pk.reading = false;
+    if (this._pk !== pk) return;   // closed and opened again meanwhile
+    this.renderPicker();
+    this.pickerSearch.focus();     // the button that was pressed is gone
+  }
+
   updatePickerFoot() {
     const sel = this._pk?.sel || new Set();
     const n = sel.size;
@@ -484,7 +515,7 @@ export class ComposerPart {
     try {
       for (const f of await this.fetchRepoFilesMany([...sel])) {
         if (f.error) continue;
-        resolveImports(extractImports(f.content, f.path), f.path, this.repoTree.fileSet)
+        resolveImports(extractImports(f.content, f.path), f.path, this.repoTree.fileSet, this.repoTree.repo)
           .filter(isReadablePath).forEach(p => sel.add(p));
       }
     } finally {

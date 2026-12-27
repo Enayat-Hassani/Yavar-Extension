@@ -3,30 +3,58 @@
 // suggestion for the next one. Pure functions (tested).
 
 import { jsonCandidates } from './json.js';
-import { parseFileRef, isReadablePath, suggestStartFiles } from './github.js';
+import { parseFileRef, isReadablePath, isSidePath, suggestStartFiles } from './github.js';
 
 const SOURCE_EXT = /\.(py|js|mjs|cjs|jsx|ts|tsx|go|rs|rb|php|java|kt|c|h|cpp|cc|hpp|cs|swift|dart|lua|ex|exs|scala|vue|svelte|sh)$/i;
-const TEST_PATH = /(^|\/)(tests?|__tests__|spec|specs|e2e|fixtures|examples?|docs?|benchmarks?)\//i;
+// Files that say nothing about how a project works: written by a tool, or a
+// line or two every package has
+const FILLER = /(^|\/)(package-info\.java|module-info\.java|__init__\.py|doc\.go|version\.\w+|setup\.py)$|\.(d\.ts|pb\.go|g\.dart|designer\.cs)$|generated|\.blade\.php$|(^|\/)(locales?|migrations|i18n|config)\//i;
+const MAIN_FILE = /(^|\/)(\w*Application|Main|Program)\.(java|kt|scala|cs)$/;
 
-// Files that best show how the project works, within a size budget:
-// docs/manifest/entry points first, then shallow source files, small first.
-export function pickCoreFiles(items, budgetBytes = 120000, maxFiles = 25) {
+// Files that best show how the project works, within a size budget: docs,
+// manifest and entry points first, then source files from the folders that
+// hold most of the code. A file of some size says more than a tiny one, and
+// each further file from the same folder counts for less, so the parts of a
+// project are all seen.
+export function pickCoreFiles(items, budgetBytes = 120000, maxFiles = 12) {
   const blobs = items.filter(i => i.type === 'blob' && isReadablePath(i.path));
   const size = new Map(blobs.map(b => [b.path, b.size || 0]));
   const picks = [];
   let used = 0;
+  const fits = (p) => size.get(p) <= budgetBytes * 0.4 && used + size.get(p) <= budgetBytes;
   const take = (p) => {
-    if (picks.includes(p) || picks.length >= maxFiles) return;
-    const s = size.get(p) || 0;
-    if (s > budgetBytes * 0.4 || used + s > budgetBytes) return;
+    if (picks.includes(p) || picks.length >= maxFiles || !fits(p)) return;
     picks.push(p);
-    used += s;
+    used += size.get(p);
   };
   suggestStartFiles(blobs.map(b => b.path)).forEach(take);
-  blobs
-    .filter(b => SOURCE_EXT.test(b.path) && !TEST_PATH.test(b.path + '/') && !/\.(d\.ts|test\.\w+|spec\.\w+)$/.test(b.path))
-    .sort((a, b) => a.path.split('/').length - b.path.split('/').length || (a.size || 0) - (b.size || 0))
-    .forEach(b => take(b.path));
+  const code = blobs.map(b => b.path).filter(p => SOURCE_EXT.test(p) && !FILLER.test(p));
+  const own = code.filter(p => !isSidePath(p));
+  const dirOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+  const pool = own.length ? own : code.filter(p => !/test|spec/i.test(p));
+  const main = pool.find(p => MAIN_FILE.test(p));
+  if (main) take(main);
+
+  const weight = new Map();   // how much code each folder holds
+  pool.forEach(p => weight.set(dirOf(p), (weight.get(dirOf(p)) || 0) + Math.min(size.get(p), 60000)));
+  const taken = new Map();
+  picks.forEach(p => taken.set(dirOf(p), (taken.get(dirOf(p)) || 0) + 1));
+  const worth = new Map(pool.map(p => [p, (0.05 + Math.min(size.get(p), 12000) / 12000) *
+    Math.sqrt(weight.get(dirOf(p)) + 1) / (1 + 0.15 * p.split('/').length)]));
+  const left = new Set(pool.filter(p => !picks.includes(p)));
+  while (picks.length < maxFiles && left.size) {
+    let best = null;
+    let most = -1;
+    for (const p of left) {
+      if (!fits(p)) { left.delete(p); continue; }
+      const value = worth.get(p) / (1 + (taken.get(dirOf(p)) || 0));
+      if (value > most) { best = p; most = value; }
+    }
+    if (!best) break;
+    take(best);
+    left.delete(best);
+    taken.set(dirOf(best), (taken.get(dirOf(best)) || 0) + 1);
+  }
   return picks;
 }
 

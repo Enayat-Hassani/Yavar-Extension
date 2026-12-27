@@ -26,6 +26,13 @@ import {
   LINE_NUMBER_NOTE,
   NEED_RULE
 } from '../utils/github.js';
+import { isSearchable, untarText, MAX_PROJECT } from '../utils/search.js';
+
+// GitHub lists up to 100,000 files and folders in one call; a folder is read
+// one by one, so it stops sooner
+const MAX_ENTRIES = 100000;
+const MAX_LOCAL = 40000;
+const TREE_AGE = 30 * 60 * 1000;   // a file list older than this is asked for again
 
 export class RepoPart {
   // ---- GitHub auth (optional personal access token, stored locally) ----
@@ -125,24 +132,38 @@ export class RepoPart {
   async loadRepoTree(owner, repo, ref = 'HEAD') {
     const key = `tree:${owner}/${repo}@${ref}`;
     this._treeCache = this._treeCache || new Map();
-    if (this._treeCache.has(key)) return this._treeCache.get(key);
+    const kept = this._treeCache.get(key);
+    const fresh = (t) => t && Date.now() - t.ts < TREE_AGE;
+    if (fresh(kept)) return kept;
     try {
       const cached = (await chrome.storage.session.get(key))[key];
-      if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+      if (fresh(cached)) {
         this._treeCache.set(key, cached);
         return cached;
       }
     } catch (e) { /* session storage unavailable */ }
 
-    const res = await this.ghApi(`repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
-      { notFound: 'repo or branch not found' });
-    const data = await res.json();
+    let data;
+    try {
+      const res = await this.ghApi(`repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+        { notFound: 'repo or branch not found' });
+      data = await res.json();
+    } catch (e) {
+      // Offline or out of requests: the old list is better than none
+      if (kept && e.status !== 404 && e.status !== 422) return kept;
+      throw e;
+    }
+    const all = data.tree || [];
     const tree = {
-      owner, repo, ref, ts: Date.now(), truncated: !!data.truncated,
-      items: (data.tree || []).slice(0, 8000).map(i => ({ path: i.path, type: i.type, size: i.size }))
+      owner, repo, ref, ts: Date.now(), truncated: !!data.truncated || all.length > MAX_ENTRIES,
+      items: all.slice(0, MAX_ENTRIES).map(i => ({ path: i.path, type: i.type, size: i.size }))
     };
     this._treeCache.set(key, tree);
-    try { await chrome.storage.session.set({ [key]: tree }); } catch (e) { /* too big or unavailable */ }
+    // Session storage is 10 MB for everything, conversations included: a very
+    // long list stays in memory only
+    if (tree.items.length <= 8000) {
+      try { await chrome.storage.session.set({ [key]: tree }); } catch (e) { /* full or unavailable */ }
+    }
     return tree;
   }
 
@@ -167,7 +188,6 @@ export class RepoPart {
     }
     if (!tree) tree = await this.loadRepoTree(gh.owner, gh.repo, 'HEAD');
 
-    const sameRepo = this.repoTree && this.repoTree.owner === gh.owner && this.repoTree.repo === gh.repo;
     this.repoTree = { ...tree, ...this.deriveTree(tree) };
     this.activeRepoFile = gh.kind === 'blob' && activePath && this.repoTree.fileSet.has(activePath)
       ? { path: activePath, lines: gh.lines }
@@ -178,6 +198,65 @@ export class RepoPart {
 
   refLabel(ref) {
     return !ref || ref === 'HEAD' ? 'default branch' : (/^[0-9a-f]{40}$/i.test(ref) ? ref.slice(0, 7) : ref);
+  }
+
+  // Said wherever files are chosen, when some of the project isn't listed
+  cutNote() {
+    const t = this.repoTree;
+    return t?.truncated ? `This project is too big to list whole. Yavar has the first ${t.items.length.toLocaleString('en')} files and folders, so some are missing.` : '';
+  }
+
+  // The project's readable files with their text, for searching inside them:
+  // [[path, text]], or null when it is too big. A folder is read from disk
+  // each time; a GitHub repository is downloaded once as an archive, which
+  // costs none of the hourly requests. Files with secrets are left out.
+  async projectText(tree = this.repoTree) {
+    if (tree.source === 'local') {
+      const paths = tree.items.filter(i => i.type === 'blob' && isSearchable(i.path, i.size));
+      if (paths.reduce((sum, i) => sum + (i.size || 0), 0) > MAX_PROJECT) return null;
+      const handles = this.localFiles;
+      const files = [];
+      for (let i = 0; i < paths.length; i += 64) {
+        files.push(...await Promise.all(paths.slice(i, i + 64).map(async ({ path }) => {
+          try {
+            const h = handles.get(path);
+            return [path, await (h.getFile ? await h.getFile() : h).text()];
+          } catch (e) { return null; }   // deleted since the folder was opened
+        })));
+      }
+      return files.filter(Boolean);
+    }
+    // The archive holds images and data too, so all of it counts
+    if (tree.truncated || tree.items.reduce((sum, i) => sum + (i.size || 0), 0) > MAX_PROJECT) return null;
+    const of = `${tree.owner}/${tree.repo}@${tree.ref}:${tree.ts}`;
+    if (this._projectText?.of !== of) {
+      const files = this.fetchArchive(tree);
+      this._projectText = { of, files };   // one project at a time
+      files.catch(() => { if (this._projectText?.files === files) this._projectText = null; });
+    }
+    return this._projectText.files;
+  }
+
+  async fetchArchive({ owner, repo, ref }) {
+    const signal = AbortSignal.timeout(30000);
+    let res = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/${encodePath(ref)}`, { signal, credentials: 'omit' });
+    // A private repository: the API gives the archive to its token
+    if (!res.ok && (await this.getGithubToken())) res = await this.ghApi(`repos/${owner}/${repo}/tarball/${encodePath(ref)}`);
+    if (!res.ok) throw new Error(`GitHub ${res.status}`);
+    const chunks = [];
+    let size = 0;
+    const reader = res.body.pipeThrough(new DecompressionStream('gzip')).getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > MAX_PROJECT * 2) { reader.cancel(); throw new Error('too big to search'); }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) { bytes.set(c, at); at += c.length; }
+    return untarText(bytes);
   }
 
   // The chat a project's reading goes to (claimChat): the map and its files' walks
@@ -459,7 +538,7 @@ export class RepoPart {
   }
 
   // Walk a directory handle, skipping heavy/generated folders and secrets
-  async scanDirectoryHandle(root, limit = 8000) {
+  async scanDirectoryHandle(root, limit = MAX_LOCAL) {
     const items = [];
     const files = new Map();
     const sizeReads = [];
@@ -504,7 +583,7 @@ export class RepoPart {
     });
   }
 
-  treeFromFileList(fileList, limit = 8000) {
+  treeFromFileList(fileList, limit = MAX_LOCAL) {
     const items = [];
     const files = new Map();
     const dirs = new Set();

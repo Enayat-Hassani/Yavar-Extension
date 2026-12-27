@@ -77,7 +77,7 @@ export class ContextPart {
       const c = w.change;
       const content = c && !c.local ? await this.fetchFileAt(c.owner, c.repo, c.ref, path)
         : c?.kind === 'commit' ? await this.localFileAt(c.sha, path) : await this.readRepoFile(path);
-      const imports = resolveImports(extractImports(content, path), path, t.fileSet)
+      const imports = resolveImports(extractImports(content, path), path, t.fileSet, t.repo)
         .filter(p => p !== path && !sent.has(p) && isReadablePath(p) && !isSecretPath(p));
       const files = [];
       let size = 0;

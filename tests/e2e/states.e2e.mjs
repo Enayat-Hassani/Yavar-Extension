@@ -26,7 +26,7 @@ test('files that fail to load can be tried again, or a token added', async () =>
     assert.ok(await page.locator('#picker-list .pk-file').count() > 0);
     await page.fill('#picker-search', 'zzz');
     await wait(page, 200);
-    assert.deepEqual(await buttons(), ['Clear the search']);
+    assert.deepEqual(await buttons(), ['Search inside the files', 'Clear the search']);
     await page.getByRole('button', { name: 'Clear the search' }).click();
     assert.ok(await page.locator('#picker-list .pk-file').count() > 0);
     assert.equal(await page.inputValue('#picker-search'), '');

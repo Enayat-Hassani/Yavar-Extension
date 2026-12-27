@@ -241,7 +241,8 @@ export class JourneyPart {
           ? `<button type="button" class="files-send jr-primary" data-wk="journey-create">Get the big picture</button>` +
             `<details class="jr-sends"><summary>Sends ${paths.length} file${paths.length === 1 ? '' : 's'} to ${esc(to)}</summary>` +
             `<ul>${paths.map(p => `<li><code>${esc(p)}</code></li>`).join('')}</ul></details>`
-          : `<p>No files here that Yavar can read.</p>`) + `</div>` +
+          : `<p>No files here that Yavar can read.</p>`) +
+        (this.cutNote() ? `<p class="cut-note">${esc(this.cutNote())}</p>` : '') + `</div>` +
         (other ? `<div class="jr-foot">${other}</div>` : '');
       return;
     }
@@ -408,7 +409,7 @@ export class JourneyPart {
     const importsOf = new Map();
     try {
       for (const f of (await this.fetchRepoFilesMany(order)).filter(f => !f.error)) {
-        importsOf.set(f.path, resolveImports(extractImports(f.content, f.path), f.path, fileSet));
+        importsOf.set(f.path, resolveImports(extractImports(f.content, f.path), f.path, fileSet, this.repoTree.repo));
       }
     } catch (e) { return; }
     const box = this.walkBody.querySelector('.jr-connections');
