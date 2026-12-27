@@ -158,7 +158,7 @@ export class ReviewPart {
           `<ul class="jr-folders">` +
             option('head', 'Not committed yet', `What changed since your last commit (${st.sha.slice(0, 7)})`) +
             (bases.includes('upstream') ? option('upstream', 'Not pushed yet', `Your commits and changes since ${st.upstream.name}`) : '') +
-          `</ul>`
+          `</ul>` + this.explainFirstSwitch()
         : '') +
       `<div class="jr-head"><span class="sheet-label">Recent commits${local ? '' : ` on ${esc(this.refLabel(t.ref))}`}</span>` +
         (commits.length ? `<button type="button" class="files-link-btn jr-link" data-wk="commits-summary">What's been happening?</button>` : '') + `</div>` +

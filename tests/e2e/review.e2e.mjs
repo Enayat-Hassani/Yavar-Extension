@@ -392,6 +392,8 @@ test('while several parts are explained in one reply, a part shows only its own 
       };
     });
     await reviewUncommitted(page);
+    // A busy computer may still be writing the answer here
+    await page.waitForFunction(() => /explained part 1/.test(document.querySelector('.walk-notes .answer-card .answer-body')?.textContent), null, { polling: 50, timeout: 20000 });
     const r = await page.evaluate(() => ({ seen: window.__seen, parts: (window.__asks[0].match(/^### Part \d+/gm) || []).length,
       shown: document.querySelector('.walk-notes .answer-card .answer-body').textContent }));
     assert.ok(r.parts > 1, 'several parts in one message');

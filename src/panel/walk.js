@@ -525,6 +525,7 @@ export class WalkPart {
     let text;
     try { text = await this.walkBlockCode(); } catch (e) { return; }
     if (!host.isConnected || !text) return;
+    if (w.change && this.fillFirstCode(host, text, b)) return;
     const lang = langFromPath(b.path || w.path);
     const lines = highlightLines(text.replace(/\n$/, ''), lang);
     const fold = lines.length > 12;
@@ -739,8 +740,13 @@ export class WalkPart {
     const skippedNote = fi === 0 && w.skipped?.length
       ? ` <span class="wk-skipped" title="${esc(w.skipped.join('\n'))}">Left out: ${w.skipped.length} lockfile, generated, binary or over-the-limit file${w.skipped.length === 1 ? '' : 's'}.</span>` : '';
     const about = w.fileAbout?.[f.path];
+    // Waiting for your own sentence on it (explainfirst.js): nothing here gives it away
+    const asking = this.askingFirst();
     const pending = this._linesPending?.key === w.key && this._linesPending.nums.includes(i + 1) && !explained(i);
     const title = partTitle(b);
+    // Drawn again while you write (an answer to another part came in): the field keeps your place
+    const typing = document.activeElement?.closest?.('.wk-first-field');
+    const caret = typing && [typing.selectionStart, typing.selectionEnd];
 
     this.walkBody.innerHTML =
       this.stepBar({
@@ -758,13 +764,13 @@ export class WalkPart {
           `<button type="button" class="files-link-btn wk-redo" data-wk="redo">Ask for a new walkthrough of this change</button>`
       }) +
       (fi === 0 && w.about ? `<details class="wk-why"><summary>What the author wrote</summary><div class="md">${renderMarkdown(w.about).html}</div></details>` : '') +
-      (fi === 0 && (w.summary || skippedNote) ? `<div class="wk-summary md">${renderMarkdown(w.summary).html}${skippedNote}</div>` : '') +
+      (fi === 0 && ((w.summary && !asking) || skippedNote) ? `<div class="wk-summary md">${asking ? '' : renderMarkdown(w.summary).html}${skippedNote}</div>` : '') +
       `<div class="wk-filehead"${fileEnter}>` +
         `<div class="wk-meta"><span><code>${esc(f.path)}</code>` +
           `<span class="wk-counts">${f.added ? ` <ins>+${f.added}</ins>` : ''}${f.removed ? ` <del>−${f.removed}</del>` : ''}</span>` +
           `${f.status === 'modified' ? '' : ` · ${f.status}`}</span>` +
           (b.start ? `<button type="button" class="files-link-btn wk-show" data-wk="show">Show in reader</button>` : '') + `</div>` +
-        (about ? `<div class="wk-about md">${renderMarkdown(about).html}</div>` : '') +
+        (about && !asking ? `<div class="wk-about md">${renderMarkdown(about).html}</div>` : '') +
       `</div>` +
       (count > 1
         ? `<div class="wk-changes"><span class="wk-dots" role="group" aria-label="Changes in ${esc(name(f.path))}">` +
@@ -777,6 +783,7 @@ export class WalkPart {
         : '') +
       `<div class="wk-change"${enter}>` +
         (title !== name(b.path) ? `<h3 class="wk-title">${esc(title)}</h3>` : '') +
+        `<div class="wk-first"></div>` +
         (b.start && !prose ? `<div class="md-code wk-code" hidden></div>` : '') +
         // The reader shows what was taken out, in place; a deleted file shows it here
         (b.removed && !b.start ? `<details class="raw-reply wk-removed" open><summary>The deleted lines (${b.removed} line${b.removed === 1 ? '' : 's'})</summary>` +
@@ -788,7 +795,7 @@ export class WalkPart {
       `</div>` +
       `<div class="walk-notes wk-file-notes"></div>` +
       // Pinned to the bottom of the sheet, so answers never push them away
-      `<div class="wk-dock">` + this.askBox('data-wk', `Ask about ${esc(name(f.path))}…`,
+      `<div class="wk-dock"${asking ? ' hidden' : ''}>` + this.askBox('data-wk', `Ask about ${esc(name(f.path))}…`,
         // Each change is explained line by line as it opens, so judging it comes first
         this.dockActs([
           { act: 'bugs', short: 'Bugs', full: 'Find bugs' },
@@ -808,6 +815,9 @@ export class WalkPart {
     const fileNotes = w.fileNotes?.[f.path] || [];
     fileNotes.forEach((note, k) => this.renderWalkNote(fileEl, note, k < fileNotes.length - 1 || notes.length > 0));
     this._walkCode = null;
+    this.drawFirst();
+    const field = caret && this.walkBody.querySelector('.wk-first-field');
+    if (field) { field.focus({ preventScroll: true }); field.setSelectionRange(...caret); }
     this.fillBlockCode();
     this.drawTalk();
     this.fitActs();
@@ -856,7 +866,7 @@ export class WalkPart {
   // it has been already or the chat is busy (then Line by line asks for it)
   autoLines() {
     const w = this.walk;
-    if (!w?.change || !w.blocks || w.notes?.[w.current]?.length || this._panelAsk) return;
+    if (!w?.change || !w.blocks || w.notes?.[w.current]?.length || this._panelAsk || this.askingFirst()) return;
     if (this.walkPanel.classList.contains('hidden') || this.walkView !== 'file') return;
     this.walkBody.querySelector('[data-wk="lines"]:not(:disabled)')?.click();
   }
@@ -918,6 +928,7 @@ export class WalkPart {
     if (act === 'folder') return this.openFolderJourney(el.dataset.i);
     if (act === 'review') return this.reviewLocal(el.dataset.base);
     if (act === 'review-back') return this.showChanges();
+    if (act === 'first-toggle') return this.setExplainFirst(el.checked);
     if (act === 'commit') return this.openCommit(el.dataset.sha);
     if (act === 'commits-summary') return this.summarizeCommits();
     if (act === 'review-restart') return this.restartReview(el.dataset.base);
@@ -946,6 +957,7 @@ export class WalkPart {
     const i = w.current;
     const b = w.blocks[i];
     const go = (k) => this.gotoWalk(k);
+    if (act.startsWith('first-')) return this.onFirstClick(act, el);
     if (act === 'list') return this.toggleStepList(this.walkBody, el);
     if (act === 'moreacts') return this.toggleMoreActs(el.nextElementSibling.hidden);
     if (act === 'level') {
@@ -1074,7 +1086,9 @@ export class WalkPart {
       // The next small parts not explained yet come along in the same message.
       // The first message in a chat also carries the whole diff, and until
       // the walk has one, asks what the change does as a whole.
-      lineNums = linesBatch(w.blocks, i, k => !!w.notes?.[k]?.length).map(k => k + 1);
+      // With Explain it first on, only this part: the others wait for your sentence.
+      const alone = this._explainFirst && c.kind === 'local';
+      lineNums = (alone ? [i] : linesBatch(w.blocks, i, k => !!w.notes?.[k]?.length)).map(k => k + 1);
       const first = !!w.fname && !chat.sent.has('diff');
       // A file of several changes gets a sentence on what changed in it, once
       const groups = fileGroups(w.blocks);
@@ -1300,6 +1314,7 @@ export class WalkPart {
 
   // One answer kept on a block: a quiz (answers hidden until asked for) or text
   renderWalkNote(container, note, folded) {
+    if (note.check) return;   // your checked sentence stands above the code (drawFirst)
     if (note.quiz) {
       const el = document.createElement('div');
       el.className = 'walk-quiz';

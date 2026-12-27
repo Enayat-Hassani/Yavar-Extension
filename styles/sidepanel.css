@@ -2708,3 +2708,103 @@ a.run-ask { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* What the + menu can't offer right now, in one line */
 .lens-note { padding: 8px 12px 6px; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-secondary); border-top: 1px solid var(--border); }
+
+/* ========== Explain it first ==========
+   Your sentence is the one large thing on the sheet and stays yours: Yavar
+   only crosses words out. What it says stands under it as plain sentences. */
+.rv-first { display: flex; align-items: flex-start; gap: var(--sp-3); min-height: 44px; margin: var(--sp-1) 0 var(--sp-3); padding: var(--sp-2) 0; font-size: var(--fs-md); line-height: 1.4; color: var(--text-primary); cursor: pointer; }
+.rv-first input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); cursor: pointer; }
+.rv-first small { display: block; font-size: var(--fs-base); color: var(--text-secondary); }
+
+.wk-first:not(:empty) { margin: var(--sp-4) 0 var(--sp-5); }
+.wk-first-label { display: block; margin: 0 0 var(--sp-2); font-size: var(--fs-md); font-weight: 600; line-height: 1.4; color: var(--text-secondary); }
+.wk-first-sent, .wk-first-field {
+  width: 100%;
+  margin: 0;
+  font: inherit;
+  font-size: var(--fs-2xl);
+  font-weight: 450;
+  line-height: 1.36;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.wk-first-field {
+  display: block;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--text-secondary);
+  border-radius: var(--r-md);
+  resize: none;
+  overflow: hidden;
+}
+.wk-first-field::placeholder { color: var(--text-secondary); opacity: 1; }
+.wk-first-field:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.wk-first-sent:focus { outline: none; }
+.wk-first-sent s { color: var(--text-secondary); text-decoration: line-through 2px var(--danger-ink); }
+.wk-first-say { margin: var(--sp-2) 0 0; font-size: var(--fs-md); line-height: 1.45; color: var(--text-secondary); }
+.wk-first-head { margin: var(--sp-6) 0 var(--sp-1); font-size: var(--fs-md); font-weight: 600; line-height: 1.4; color: var(--text-primary); }
+.wk-first-list { list-style: none; margin: 0 calc(-1 * var(--sp-3)); padding: 0; display: grid; gap: 2px; }
+.wk-first-list li > * {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px var(--sp-3);
+  font: inherit;
+  font-size: var(--fs-lg);
+  line-height: 1.45;
+  text-align: left;
+  color: var(--text-primary);
+  background: none;
+  border: none;
+  border-radius: var(--r-md);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.wk-first-list li > div:focus { outline: none; }
+.wk-first-list button { cursor: pointer; }
+.wk-first-list button:hover { background: var(--fill-hover); }
+.wk-first-list button[aria-pressed="true"], .wk-first-code .wk-cl.is-hot { background: var(--accent-soft); }
+.wk-first-list small { display: block; font-size: var(--fs-md); color: var(--text-secondary); }
+.wk-first-list code { font-size: .9em; }
+.wk-first-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-5); margin-top: var(--sp-4); }
+.sheet-live:has(.sheet-ask) + .wk-first-acts { display: none; }
+.wk-first-main {
+  min-height: 44px;
+  padding: 10px 18px;
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--on-primary);
+  background: var(--primary);
+  border: none;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.wk-first-main:hover { background: var(--primary-hover); }
+.wk-first-plain {
+  min-height: 44px;
+  padding: 8px 0;
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+  background: none;
+  border: none;
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+:is(.wk-first-main, .wk-first-plain, .wk-first-list button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wk-dock[hidden] { display: none; }
+
+/* The code beside it: wrapped, with what was removed in its place */
+.wk-first-hush { display: flex; align-items: center; justify-content: space-between; line-height: 1.3; column-gap: var(--sp-3); padding: 0 var(--sp-3); font-size: var(--fs-md); color: var(--text-secondary); }
+.wk-first-code pre { padding: var(--sp-2) 0 var(--sp-3); }
+.wk-first-code .wk-cl { display: grid; grid-template-columns: 4.5ch 2.5ch minmax(0, 1fr); padding-right: var(--sp-3); scroll-margin-block: 64px; }
+.wk-first-code .wk-cl i { min-width: 0; margin-right: 1ch; }
+.wk-first-code .wk-cl b { font-weight: 400; color: var(--text-secondary); user-select: none; }
+.wk-first-code .wk-cl > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wk-first-code .wk-cl.is-del > span { color: var(--text-secondary); }
+.wk-first-code .wk-cl.is-hot { box-shadow: inset 2px 0 var(--accent-ink); }

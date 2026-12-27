@@ -18,6 +18,7 @@ import { AskPart } from './panel/ask.js';
 import { ContextPart } from './panel/context.js';
 import { SheetsPart } from './panel/sheets.js';
 import { WalkPart } from './panel/walk.js';
+import { ExplainFirstPart } from './panel/explainfirst.js';
 import { JourneyPart } from './panel/journey.js';
 import { ReviewPart } from './panel/review.js';
 import { ComposerPart } from './panel/composer.js';
@@ -137,6 +138,7 @@ class YavarSidePanel {
       this.answerWith = settings?.answerWith === 'api' ? 'api' : 'chat';
       this._coachOn = !!settings?.ieltsCoach;
       loadEdits().then(r => { this._promptEdits = r; }).catch(() => {});
+      this.loadExplainFirst();
       idbGet('reviewFolder').then(async h => {
         if (!h) return;
         this._reviewName = await folderId(h);
@@ -1168,7 +1170,7 @@ class YavarSidePanel {
 
 // The panel's features live in src/panel/, one class of methods each; their
 // methods join the panel's here, so each keeps `this` as the panel.
-for (const part of [ChatPart, AnswersPart, RepoPart, AskPart, ContextPart, SheetsPart, WalkPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, FocusPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart, ImageBridgePart]) {
+for (const part of [ChatPart, AnswersPart, RepoPart, AskPart, ContextPart, SheetsPart, WalkPart, ExplainFirstPart, JourneyPart, ReviewPart, ComposerPart, ResumePart, FocusPart, TabPart, CapturePart, HistoryPart, NotesPart, LabsPart, ImageBridgePart]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(part.prototype))) {
     if (name === 'constructor') continue;
     if (name in YavarSidePanel.prototype) throw new Error(`${part.name}.${name} is defined twice`);
