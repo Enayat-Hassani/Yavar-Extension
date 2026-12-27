@@ -35,6 +35,13 @@ export function openPanel({ tabId, windowId } = {}) {
   return openPopup(windowId);
 }
 
+// Hand work to the panel of the window it came from. Every open panel sees
+// session storage change, so the window says which one takes it
+// (drainPendingOnce in sidepanel.js).
+export function handToPanel(windowId, items) {
+  return chrome.storage.session.set({ ...items, pendingWindow: windowId ?? null });
+}
+
 async function focusPopup() {
   try {
     const { [POPUP_KEY]: id } = await chrome.storage.session.get(POPUP_KEY);

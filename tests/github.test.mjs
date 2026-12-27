@@ -16,6 +16,15 @@ test('parses repo, blob with lines, tree, PR and commit URLs', () => {
   assert.equal(parseGitHubUrl('https://github.com/a/b/pull/42/files').number, 42);
   assert.equal(parseGitHubUrl('https://github.com/a/b/commit/abc1234').sha, 'abc1234');
   assert.equal(parseGitHubUrl('https://github.com/a/b.git').repo, 'b');
+  // One commit inside a pull request, an issue, and two branches side by side
+  const inPull = parseGitHubUrl('https://github.com/a/b/pull/42/commits/abc1234def');
+  assert.deepEqual([inPull.kind, inPull.sha], ['commit', 'abc1234def']);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/issues/9').number, 9);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/issues').kind, 'other');
+  const cmp = parseGitHubUrl('https://github.com/a/b/compare/main...feat/x');
+  assert.deepEqual([cmp.kind, cmp.base, cmp.head], ['compare', 'main', 'feat/x']);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/compare/v1.0..v1.2').head, 'v1.2');
+  assert.equal(parseGitHubUrl('https://github.com/a/b/compare/main...someone:fix').kind, 'other');
   assert.equal(parseGitHubUrl('https://github.com/settings/profile'), null);
   assert.equal(parseGitHubUrl('https://gitlab.com/a/b'), null);
 });
@@ -192,4 +201,14 @@ test('fileOutline lists the definitions of Python and JavaScript files, and noth
   assert.deepEqual(fileOutline(js, 'src/a.js').map(o => `${o.line} ${o.kind} ${o.name}`),
     ['2 function a', '3 class B', '4 function c', '5 function d', '7 function e']);
   assert.deepEqual(fileOutline('fn main() {}', 'src/main.rs'), []);
+});
+
+import { changeOf } from '../src/utils/github.js';
+
+test('a change on GitHub has one name, address and place to keep it', () => {
+  assert.equal(changeOf({ kind: 'pull', number: 7 }).ref, 'refs/pull/7/head');
+  assert.equal(changeOf({ kind: 'commit', sha: 'abc1234def' }).label, 'Commit abc1234');
+  const c = changeOf({ kind: 'compare', base: 'main', head: 'feat/x' });
+  assert.deepEqual([c.page, c.ref, c.moves], ['compare/main...feat/x', 'feat/x', true]);
+  assert.equal(changeOf({ kind: 'issue', number: 9 }), null);
 });

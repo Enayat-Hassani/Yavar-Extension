@@ -1,5 +1,5 @@
 // Tiny IndexedDB key/value store for what chrome.storage can't hold: the
-// folder handles for local reading (lastFolder, recentFolders). The panel
+// folder handles for local reading (lastFolder, recentFolders, folderIds). The panel
 // and the reader share it (same extension origin).
 
 let db = null;
@@ -28,6 +28,8 @@ export async function idbGet(key) {
 export async function idbSet(key, value) {
   try {
     const d = await open();
-    d.transaction('kv', 'readwrite').objectStore('kv').put(value, key);
+    const tx = d.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(value, key);
+    await new Promise((resolve) => { tx.oncomplete = tx.onerror = tx.onabort = resolve; });
   } catch (e) { /* not critical */ }
 }

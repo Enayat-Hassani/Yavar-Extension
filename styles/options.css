@@ -1,19 +1,31 @@
 /* Yavar - Options Page Styles */
 
+:root {
+  --bg-secondary: #ffffff;      /* cards here are white, on the panel's page colour */
+  --bg-tertiary: #f1f3f6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-secondary: #1a1d22;
+    --bg-tertiary: #272c34;
+  }
+}
+
 /* Save/import feedback */
 .toast {
   position: fixed;
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: var(--z-toast);
+  z-index: 10;
   padding: 10px 18px;
   border-radius: var(--r-md);
   background: var(--text-primary);
-  color: var(--surface);
-  font-size: var(--fs-md);
+  color: var(--bg-secondary);
+  font-size: var(--fs-base);
   font-weight: 500;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-lg);
 }
 
 .toast[hidden] { display: none; }
@@ -26,7 +38,7 @@
 }
 
 body {
-  font-family: var(--font-ui);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
   background: var(--bg-primary);
   color: var(--text-primary);
   min-height: 100vh;
@@ -59,10 +71,11 @@ body {
 
 .settings-container[hidden] { display: none; }
 
-/* General / Prompts */
+/* One page of settings per kind of task */
 .page-nav {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  column-gap: var(--sp-5);
   border-bottom: 1px solid var(--border);
 }
 
@@ -71,7 +84,7 @@ body {
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   color: var(--text-secondary);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   font-weight: 500;
   text-decoration: none;
   transition: color var(--dur-quick) var(--ease-std);
@@ -81,7 +94,7 @@ body {
 .page-nav a[aria-current="page"] { color: var(--text-primary); border-bottom-color: var(--accent); }
 
 .settings-section {
-  background: var(--surface);
+  background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   padding: 20px;
@@ -89,7 +102,7 @@ body {
 }
 
 .settings-section h2 {
-  font-size: var(--fs-xl);
+  font-size: var(--fs-lg);
   font-weight: 600;
   margin-bottom: 16px;
   padding-bottom: 12px;
@@ -108,7 +121,7 @@ body {
 
 .setting-item label {
   display: block;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   margin-bottom: 8px;
 }
 
@@ -122,7 +135,7 @@ body {
   color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   outline: none;
   font-family: inherit;
   transition: border-color var(--dur-quick);
@@ -144,6 +157,14 @@ body {
   color: var(--text-secondary);
   margin-top: 6px;
 }
+
+/* A note under a control keeps its distance; the last one adds no space */
+.settings-section > .help-text:last-child { margin: var(--sp-3) 0 0; }
+.setting-item input + .input-row { margin: var(--sp-2) 0 0; }
+#chat-models h2 { margin-bottom: 0; }   /* the list's own top rule is this one */
+#chat-models .models-list { border-top: none; }
+::placeholder { color: var(--text-secondary); opacity: 1; }
+:is(.btn-primary, .btn-secondary):disabled { opacity: 0.55; cursor: progress; }
 
 .settings-section > .help-text {
   margin: 0 0 16px;
@@ -181,7 +202,7 @@ body {
   position: relative;
   width: 44px;
   height: 24px;
-  background: var(--bg-tertiary);
+  background: color-mix(in srgb, var(--text-primary) 14%, var(--bg-secondary));
   border-radius: var(--r-lg);
   transition: background var(--dur-base);
   border: 1px solid var(--border);
@@ -200,7 +221,7 @@ body {
 }
 
 .toggle-label input:checked + .toggle {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
 }
 
@@ -215,7 +236,7 @@ body {
 .btn-danger {
   padding: 10px 20px;
   border-radius: var(--r-md);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   cursor: pointer;
   transition: background-color var(--dur-quick) var(--ease-std), color var(--dur-quick) var(--ease-std), border-color var(--dur-quick) var(--ease-std);
   border: none;
@@ -224,13 +245,12 @@ body {
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 20%, transparent);
+  background: var(--primary-hover);
 }
 
 .btn-secondary {
@@ -243,15 +263,14 @@ body {
   border-color: var(--accent);
 }
 
+/* Quiet until aimed at: it shouldn't be the loudest thing on the page */
 .btn-danger {
-  background: var(--danger);
-  color: white;
+  background: none;
+  color: var(--danger-ink);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-.btn-danger:hover {
-  background: color-mix(in srgb, var(--danger) 85%, #000);
-  box-shadow: 0 2px 8px rgba(255, 59, 48, 0.2);
-}
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
 /* Disabled Sites */
 .input-row {
@@ -278,7 +297,7 @@ body {
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: var(--r-xl);
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
 }
 
 .disabled-site-tag button {
@@ -292,7 +311,7 @@ body {
 }
 
 .disabled-site-tag button:hover {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 /* Shortcuts Info */
@@ -304,7 +323,7 @@ body {
 }
 
 .shortcuts-info h3 {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   font-weight: 500;
   margin-bottom: 12px;
   color: var(--text-secondary);
@@ -312,7 +331,7 @@ body {
 
 .shortcuts-info p {
   margin-bottom: 8px;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
 }
 
 .shortcuts-info p:last-child {
@@ -323,8 +342,8 @@ kbd {
   display: inline-block;
   padding: 3px 8px;
   font-size: var(--fs-sm);
-  font-family: var(--font-mono);
-  background: var(--surface);
+  font-family: monospace;
+  background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: var(--r-xs);
   margin: 0 2px;
@@ -344,7 +363,7 @@ kbd {
   padding-top: 24px;
   border-top: 1px solid var(--border);
   text-align: center;
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
   color: var(--text-secondary);
 }
 
@@ -353,7 +372,7 @@ kbd {
   text-align: center;
   padding: 24px;
   color: var(--text-secondary);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
 }
 
 /* ===== Prompt Templates ===== */
@@ -383,22 +402,22 @@ kbd {
   text-align: center;
   flex-shrink: 0;
   padding: 8px 4px;
-  background: var(--surface);
+  background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: var(--fs-lg);
 }
 
 .template-name-input {
   flex: 1;
   min-width: 0;
   padding: 8px 10px;
-  background: var(--surface);
+  background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   color: var(--text-primary);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
@@ -407,7 +426,7 @@ kbd {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
@@ -416,22 +435,22 @@ kbd {
 .template-body-input {
   width: 100%;
   padding: 10px;
-  background: var(--surface);
+  background: var(--bg-secondary);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   color: var(--text-primary);
-  font-size: var(--fs-md);
-  font-family: var(--font-mono);
+  font-size: var(--fs-base);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   line-height: 1.5;
   resize: vertical;
   box-sizing: border-box;
 }
 
 /* IELTS coach steps */
-.coach-step-name { flex: 1; font-size: var(--fs-lg); font-weight: 600; }
+.coach-step-name { flex: 1; font-size: var(--fs-md); font-weight: 600; }
 .btn-small { padding: 4px 10px; font-size: var(--fs-sm); }
-.coach-step-error { margin-top: 6px; font-size: var(--fs-sm); color: var(--danger); }
-#coach-about { font-family: inherit; font-size: var(--fs-lg); resize: none; }
+.coach-step-error { margin-top: 6px; font-size: var(--fs-sm); color: var(--danger-ink); }
+#coach-about { font-family: inherit; font-size: var(--fs-md); resize: none; }
 
 .template-icon-input:focus,
 .template-name-input:focus,
@@ -458,7 +477,7 @@ kbd {
 .btn-icon-danger:hover {
   background: rgba(255, 59, 48, 0.1);
   border-color: rgba(255, 59, 48, 0.3);
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .templates-actions {
@@ -472,7 +491,7 @@ kbd {
   padding: 1px 5px;
   border-radius: var(--r-xs);
   font-size: var(--fs-sm);
-  font-family: var(--font-mono);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* Models: one row each, the switch shows it in the model menu */
@@ -497,12 +516,12 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font: 700 var(--fs-xs)/1 var(--font-ui);
+  font: 700 11px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: var(--on-accent);
   background: var(--brand-neutral);
   border-radius: var(--r-sm);
 }
-.model-row-icon[data-model="chatgpt"] { background: var(--brand-chatgpt); font-size: 8.5px; letter-spacing: -0.02em; }
+.model-row-icon[data-model="chatgpt"] { background: var(--brand-chatgpt); }
 .model-row-icon[data-model="claude"] { background: var(--brand-claude); }
 .model-row-icon[data-model="gemini"] { background: var(--brand-gemini); }
 
@@ -514,7 +533,7 @@ kbd {
   gap: 2px;
 }
 
-.model-row-name { font-size: var(--fs-lg); }
+.model-row-name { font-size: var(--fs-md); }
 
 .model-row-url {
   font-size: var(--fs-sm);
@@ -538,7 +557,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   font: inherit;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   outline: none;
 }
 
@@ -566,7 +585,7 @@ kbd {
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
   cursor: pointer;
 }
 .free-model + .free-model { border-top: 1px solid var(--border); }

@@ -1,10 +1,12 @@
 // A second chat site running beside the main one, so Ideas can ask two chats
-// at once. Its own iframe, bridge-ready queue and requests; the main frame's
-// (panel/chat.js) are untouched. Not a panel part: labs.js makes one per
-// Ideas session and closes it when the session ends. The chat view shows it
-// beside the main chat (layoutChats).
+// at once and Claude Code's jobs don't take over the open one. Its own iframe,
+// bridge-ready queue and requests; the main frame's (panel/chat.js) are
+// untouched. Not a panel part: labs.js makes one per Ideas session, which the
+// chat view shows beside the main chat (layoutChats), and imagebridge.js one
+// per job, which is never shown. Whoever makes one closes it.
 
-import { replyFailure } from '../utils/chatReply.js';
+import { chatError, replyFailure } from '../utils/chatReply.js';
+import { keepFocus } from '../utils/keepFocus.js';
 
 export class SideChat {
   constructor(model, container) {
@@ -12,6 +14,7 @@ export class SideChat {
     this.ready = false;
     this.queue = [];
     this.requests = new Map();
+    this.opened = new Promise((resolve) => { this._open = resolve; });   // once it can take messages
     this.frame = document.createElement('iframe');
     this.frame.className = 'side-chat';
     // Same powers as the main frame (sidepanel.html #ai-frame)
@@ -31,6 +34,7 @@ export class SideChat {
         setTimeout(() => {
           this.ready = true;
           this.queue.splice(0).forEach(p => this.post(p));
+          this._open();
         }, 800);
         return;
       }
@@ -41,11 +45,14 @@ export class SideChat {
         try { req.onProgress?.(data.text || ''); } catch (e) { /* UI errors shouldn't kill the request */ }
         return;
       }
-      const fail = replyFailure(data);
-      if (data.action !== 'ANSWER_SETTLED' && !fail) return;
-      this.settle(data.requestId, fail ? new Error(fail) : null, data.text || '');
+      if (data.action === 'ANSWER_PHASE') { req.arm(); return; }   // sending or thinking: still at it
+      const fail = replyFailure(data, this.model.name);
+      const plain = /^(TEMP_CHAT_STARTED|IMAGE_READY)$/.test(data.action);
+      if (data.action !== 'ANSWER_SETTLED' && !plain && !fail) return;
+      this.settle(data.requestId, fail, plain ? data : data.text || '');
     };
     window.addEventListener('message', this.onMessage);
+    this.endFocus = keepFocus(this.frame, () => this.frame.tabIndex === -1);
     // In case the bridge announced itself before the frame's load event
     this.frame.addEventListener('load', () => { try { this.frame.contentWindow.postMessage({ action: 'BRIDGE_PING' }, '*'); } catch (e) { /* ignore */ } });
     this.frame.src = model.url;
@@ -57,45 +64,54 @@ export class SideChat {
     else this.queue.push(payload);
   }
 
-  settle(id, error, text) {
+  settle(id, error, value) {
     const req = this.requests.get(id);
     if (!req) return;
     this.requests.delete(id);
     clearTimeout(req.timer);
     if (error) req.reject(error);
-    else req.resolve(text);
+    else req.resolve(value);
   }
 
-  // Send a prompt and resolve with the finished answer. Fails after 2 minutes
-  // without progress (each ANSWER_PROGRESS restarts the clock); a chat still
-  // loading gets 30 s more, and one that never loads (blocked page) fails too.
-  ask(prompt, onProgress = null) {
-    this.stopped = false;
+  // Post { action, requestId } to the bridge and resolve with its reply: the
+  // answer's text, or the whole message for a picture or a private chat.
+  // Fails after timeoutMs without progress (each ANSWER_PROGRESS restarts the
+  // clock); a chat still loading gets 30 s more, and one that never loads
+  // (blocked page) fails too.
+  request(action, { timeoutMs = 120000, onProgress = null } = {}) {
     const id = `side_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     return new Promise((resolve, reject) => {
       const req = { resolve, reject, onProgress, timer: null };
-      req.arm = (ms = 120000) => {
+      req.arm = (ms = timeoutMs) => {
         clearTimeout(req.timer);
         req.timer = setTimeout(() => this.settle(id, new Error(`${this.model.name} did not respond`)), ms);
       };
-      req.arm(this.ready ? 120000 : 150000);
+      req.arm(this.ready ? timeoutMs : timeoutMs + 30000);
       this.requests.set(id, req);
-      // Arm the watch before sending, as the main frame does (askAndCapture)
-      this.post({ action: 'WATCH_FOR_ANSWER', requestId: id });
-      this.post({ action: 'AUTO_SUBMIT_PROMPT', prompt });
+      this.post({ action, requestId: id });
     });
+  }
+
+  // Send a prompt and resolve with the finished answer
+  ask(prompt, onProgress = null) {
+    this.stopped = false;
+    // Arm the watch before sending, as the main frame does (askAndCapture)
+    const answer = this.request('WATCH_FOR_ANSWER', { onProgress });
+    this.post({ action: 'AUTO_SUBMIT_PROMPT', prompt });
+    return answer;
   }
 
   // ■: stop waiting (the chat may still finish the answer)
   stop() {
     this.stopped = true;
     this.post({ action: 'STOP_WATCH' });
-    for (const id of [...this.requests.keys()]) this.settle(id, new Error('stopped'));
+    for (const id of [...this.requests.keys()]) this.settle(id, chatError('stopped', 'stopped'));
   }
 
   close() {
     window.removeEventListener('message', this.onMessage);
-    for (const id of [...this.requests.keys()]) this.settle(id, new Error('the second chat was closed'));
+    this.endFocus();
+    for (const id of [...this.requests.keys()]) this.settle(id, chatError('the chat was closed', 'closed'));
     this.frame.remove();
   }
 }

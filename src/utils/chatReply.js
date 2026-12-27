@@ -1,14 +1,29 @@
-// What a bridge reply means for a pending request: the error to reject with,
-// or null. Shared by the main chat frame (panel/chat.js) and the second chat
-// Ideas runs beside it (panel/sidechat.js).
-export function replyFailure(data) {
-  return {
-    ANSWER_CAPTURE_FAILED: data.reason === 'no-messages' ? 'no answer in the chat yet' : 'could not read the answer',
-    ANSWER_WATCH_FAILED: 'answer reading is not supported on this model',
-    ANSWER_WATCH_NOT_SENT: "the chat didn't send the message (open the chat with 💬 and press send there)",
-    ANSWER_WATCH_STALLED: 'no reply from the AI',
-    ANSWER_WATCH_TIMEOUT: 'no reply from the AI',
-    IMAGE_FAILED: 'no picture appeared in the chat',
-    ANSWER_WATCH_ERROR: `the chat showed "${String(data.message || 'an error').slice(0, 100)}"`
-  }[data.action] || null;
+// What a bridge reply means for a pending request. Shared by the main chat
+// frame (panel/chat.js) and the second chat Ideas and Claude Code's jobs run
+// in (panel/sidechat.js).
+
+// An error with what kind it is, so whoever shows it can offer the right way on:
+// stopped, closed, signin, limit, unsent, silent, site
+export function chatError(text, kind = '') {
+  return Object.assign(new Error(text), { kind });
+}
+
+// The error to reject a request with, or null when the reply isn't a failure.
+// `name`: the chat it was asked in
+export function replyFailure(data, name = 'the chat') {
+  const site = String(data.message || 'an error').slice(0, 100);
+  const fail = {
+    ANSWER_CAPTURE_FAILED: [data.reason === 'no-messages' ? 'no answer in the chat yet' : 'could not read the answer'],
+    ANSWER_WATCH_FAILED: ['answer reading is not supported on this model'],
+    ANSWER_WATCH_NOT_SENT: [`${name} didn't take the message. Show the chat to see why`, 'unsent'],
+    ANSWER_WATCH_NO_INPUT: data.signIn
+      ? [`${name} asks you to sign in. Show the chat, sign in there, then ask again`, 'signin']
+      : [`${name}'s message box wasn't found. Show the chat to see what it needs`, 'closed'],
+    ANSWER_WATCH_LIMIT: [`${name} says: "${site}"`, 'limit'],
+    ANSWER_WATCH_STALLED: [`no reply from ${name}`, 'silent'],
+    ANSWER_WATCH_TIMEOUT: [`no reply from ${name}`, 'silent'],
+    IMAGE_FAILED: ['no picture appeared in the chat'],
+    ANSWER_WATCH_ERROR: [`${name} showed "${site}"`, 'site']
+  }[data.action];
+  return fail ? chatError(...fail) : null;
 }

@@ -285,7 +285,7 @@ test('the second chat frame waits for its bridge, trusts only its own frame, and
     assert.deepEqual(r.sent, ['WATCH_FOR_ANSWER', 'AUTO_SUBMIT_PROMPT:Hello']);
     assert.equal(r.text, 'Hi there');
     assert.deepEqual(r.progress, ['Hi']);
-    assert.match(r.failed, /didn't send the message/);
+    assert.match(r.failed, /didn't take the message/);
     assert.equal(r.stopped, 'stopped');
     assert.equal(r.stopSent, 'STOP_WATCH');
     assert.equal(r.inPage, false);

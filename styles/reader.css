@@ -1,13 +1,12 @@
 /* Yavar reader: the file Yavar is talking about, with the lines highlighted.
-   Colours, type and shape come from tokens.css. */
+   Same colours as the side panel. */
 
 :root {
-  /* Reader only: the highlight band, diff marks, the row height */
   --band: color-mix(in srgb, var(--accent) 11%, transparent);
   --add: #1f883d;
   --del: #cf222e;
-  --line: 20px;
   --dur-slow: 600ms;
+  --line: 20px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -32,7 +31,7 @@ html, body {
 body {
   display: flex;
   flex-direction: column;
-  font: var(--fs-md)/1.5 var(--font-ui);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   color: var(--text-primary);
   background: var(--bg-primary);
 }
@@ -62,7 +61,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: var(--fs-md)/1.4 var(--font-mono);
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--text-secondary);
 }
 .rd-path strong { color: var(--text-primary); font-weight: 600; }
@@ -76,9 +75,9 @@ body {
   padding: 3px 10px;
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--band);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
 }
 .rd-label[hidden], .rd-github[hidden], .rd-nav[hidden], .rd-step[hidden] { display: none; }
 
@@ -90,7 +89,7 @@ body {
   width: 30px;
   height: 30px;
   font: 600 16px/1 inherit;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--band);
   border: none;
   border-radius: 50%;
@@ -106,7 +105,7 @@ body {
   color: var(--text-secondary);
   text-decoration: none;
 }
-.rd-github:hover { color: var(--accent); text-decoration: underline; }
+.rd-github:hover { color: var(--accent-ink); text-decoration: underline; }
 .rd-github:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 
 .rd-main {
@@ -118,7 +117,7 @@ body {
 /* Editing a local file: quiet Edit and Done, a filled Save once there's
    something to save */
 .rd-status { flex: none; font-size: var(--fs-sm); color: var(--text-secondary); }
-.rd-status.is-error { flex: 0 1 auto; min-width: 0; color: var(--danger); }
+.rd-status.is-error { flex: 0 1 auto; min-width: 0; color: var(--danger-ink); }
 .rd-btn {
   flex: none;
   min-height: 28px;
@@ -126,22 +125,22 @@ body {
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: none;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   cursor: pointer;
 }
 .rd-btn:hover { background: var(--band); }
-.rd-btn-primary { color: var(--on-accent); background: var(--accent); }
+.rd-btn-primary { color: var(--on-primary); background: var(--primary); }
 .rd-btn-primary:hover { background: color-mix(in srgb, var(--accent) 86%, black); }
-.rd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rd-open { color: var(--text-primary); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent); }
-.rd-open:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.rd-open:hover { background: var(--fill-hover); }
+.rd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rd-btn[hidden] { display: none; }
 
 /* Wrap and Preview: small toggles, lit while on */
-.rd-view { flex: none; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; }
+.rd-view { flex: none; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--r-pill); }
 .rd-view[hidden], .rd-toggle[hidden] { display: none; }
 .rd-toggle {
   min-height: 24px;
@@ -152,11 +151,11 @@ body {
   color: var(--text-secondary);
   background: none;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   cursor: pointer;
 }
 .rd-toggle:hover { color: var(--text-primary); background: var(--band); }
-.rd-toggle[aria-pressed="true"] { color: var(--accent); background: var(--band); font-weight: 600; }
+.rd-toggle[aria-pressed="true"] { color: var(--accent-ink); background: var(--band); font-weight: 600; }
 .rd-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* A Markdown file, rendered */
@@ -170,15 +169,15 @@ body {
 .rd-md p, .rd-md ul, .rd-md ol, .rd-md blockquote, .rd-md .md-table, .rd-md .md-code { margin: 0 0 1em; }
 .rd-md ul, .rd-md ol { padding-left: 1.5em; }
 .rd-md li + li { margin-top: 0.25em; }
-.rd-md a { color: var(--accent); }
+.rd-md a { color: var(--accent-ink); }
 .rd-md blockquote { padding: 0 1em; color: var(--text-secondary); border-left: 3px solid var(--border); }
 .rd-md hr { margin: 1.5em 0; border: none; border-top: 1px solid var(--border); }
-.rd-md code { padding: 1px 5px; font: 0.88em var(--font-mono); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.rd-md code { padding: 1px 5px; font: 0.88em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); }
 .rd-md .md-code { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
 .rd-md .md-code-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 12px; font-size: var(--fs-sm); color: var(--text-secondary); border-bottom: 1px solid var(--border); }
 .rd-md .md-code-bar span { flex: 1; }
-.rd-md .md-code-bar button, .rd-md .md-code-more { font: inherit; font-size: var(--fs-sm); color: var(--accent); background: none; border: none; cursor: pointer; }
-.rd-md .md-code pre { margin: 0; padding: 12px; overflow-x: auto; font: var(--fs-sm)/1.55 var(--font-mono); }
+.rd-md .md-code-bar button, .rd-md .md-code-more { font: inherit; font-size: var(--fs-sm); color: var(--accent-ink); background: none; border: none; cursor: pointer; }
+.rd-md .md-code pre { margin: 0; padding: 12px; overflow-x: auto; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .rd-md .md-code pre code { padding: 0; font: inherit; background: none; border: none; }
 .rd-md .md-code.is-folded pre { max-height: 22em; overflow: hidden; }
 .rd-md .md-code-more { display: block; padding: 6px 12px; }
@@ -190,7 +189,7 @@ body {
 .rd-main:has(> .rd-editor:not([hidden])) { overflow: hidden; }
 .rd-editor { height: 100%; }
 .rd-editor[hidden] { display: none; }
-.rd-editor .CodeMirror { height: 100%; font: var(--fs-sm)/var(--line) var(--font-mono); }
+.rd-editor .CodeMirror { height: 100%; font: 12.5px/var(--line) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .rd-editor .CodeMirror-lines { padding: 16px 0 40vh; }
 .rd-editor .CodeMirror-linenumber { padding: 0 12px 0 16px; }
 /* The lines under discussion, carried along as you edit */
@@ -203,13 +202,13 @@ body {
   text-align: center;
   color: var(--text-secondary);
 }
-.rd-empty p:first-child { font-size: var(--fs-xl); font-weight: 600; color: var(--text-primary); }
+.rd-empty p:first-child { font-size: var(--fs-lg); font-weight: 600; color: var(--text-primary); }
 
 /* Line numbers stay put while the code scrolls sideways */
 .rd-code {
   display: flex;
   min-height: 100%;
-  font: var(--fs-sm)/var(--line) var(--font-mono);
+  font: 12.5px/var(--line) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .rd-code[hidden] { display: none; }
 .rd-code pre { margin: 0; padding: 16px 0 40vh; font: inherit; }
@@ -223,7 +222,6 @@ body {
   user-select: none;
   border-right: 1px solid var(--border);
 }
-/* The numbers of the lines under discussion: the ones Yavar's answers cite */
 .rd-gutter > div.is-lit { color: var(--text-primary); }
 
 .rd-src-scroll { flex: 1; min-width: 0; overflow-x: auto; }
@@ -268,10 +266,10 @@ body {
   width: 15px;
   height: var(--line);
   padding: 0;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   cursor: pointer;
   opacity: 0.75;
   transition: top var(--dur-base) var(--ease-std), opacity var(--dur-base), background-color var(--dur-base);

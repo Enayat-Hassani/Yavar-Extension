@@ -1,6 +1,26 @@
 // Saved answers: storage, the panel, and export.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
+import { renderMarkdown } from '../utils/markdown.js';
+import { message } from '../utils/states.js';
+
+// Answers drawn at once; the rest wait behind a button
+const PAGE = 60;
+const PREVIEW = 400;
+
+// Made once: building a date format costs more than using it a hundred times
+const CLOCK = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' });
+const DAY_YEAR = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' });
+const FULL = new Intl.DateTimeFormat([], { dateStyle: 'full', timeStyle: 'short' });
+
+// "Today, 14:05", "22 Dec", or with the year when it isn't this one
+function savedOn(ts, now = new Date()) {
+  const d = new Date(ts);
+  if (d.toDateString() === now.toDateString()) return `Today, ${CLOCK.format(d)}`;
+  return (d.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(d);
+}
+
 export class HistoryPart {
   // History is kept in memory after the first read (it can be several MB);
   // writes go through setHistory, and changes from another Yavar window come
@@ -17,35 +37,58 @@ export class HistoryPart {
     return this._history;
   }
 
+  // Stored first: the list never shows an answer that wasn't kept
   async setHistory(list) {
-    this._history = list;
     await chrome.storage.local.set({ yavarHistory: list });
+    this._history = list;
   }
 
+  // Resolves to whether it was saved: long answers can fill the 10 MB Chrome
+  // gives an extension. Nothing is deleted to make room: that's for you to do.
   async addHistoryEntry(entry) {
-    // keep the 200 most recent
-    await this.setHistory([entry, ...(await this.getHistory())].slice(0, 200));
+    try {
+      await this.setHistory([entry, ...(await this.getHistory())]);
+      return true;
+    } catch (e) {
+      console.error('[Yavar] Failed to save the answer:', e);
+      this.showProblem(/quota/i.test(e.message)
+        ? "Not saved: Yavar's storage is full. Export the Library, then delete some answers"
+        : `The answer wasn't saved: ${e.message}`);
+      return false;
+    }
   }
 
   async deleteHistoryEntry(id) {
-    await this.setHistory((await this.getHistory()).filter(e => e.id !== id));
+    const gone = (await this.getHistory()).filter(e => e.id === id);
+    if (!gone.length) return;
+    await this.setHistory(this._history.filter(e => e.id !== id));
     this.renderHistory();
+    this.showNotification('Answer deleted', { undo: () => this.restoreHistory(gone) });
   }
 
   async clearHistory() {
+    const gone = await this.getHistory();
     await this.setHistory([]);
+    this.renderHistory();
+    this.showNotification(`Deleted ${gone.length} saved answer${gone.length === 1 ? '' : 's'}`, { undo: () => this.restoreHistory(gone) });
+  }
+
+  // Undo: deleted answers go back in their place, beside any saved since
+  async restoreHistory(gone) {
+    const now = await this.getHistory();
+    const have = new Set(now.map(e => e.id));
+    try {
+      await this.setHistory([...now, ...gone.filter(e => !have.has(e.id))].sort((a, b) => (b.ts || 0) - (a.ts || 0)));
+    } catch (e) {
+      this.showProblem(`Couldn't bring them back: ${e.message}`);
+    }
     this.renderHistory();
   }
 
-  handleClearHistoryClick() {
-    if (!this.confirmTwice('history')) return;
-    this.clearHistory();
-    this.showNotification('🗑️ History cleared');
-  }
-
-  toggleHistory() {
-    if (this.historyPanel.classList.contains('hidden')) this.openLibrary('answers');
-    else this.historyPanel.classList.add('hidden');
+  async handleClearHistoryClick() {
+    if (!(await this.getHistory()).length) return;
+    if (!this.confirmTwice('history', 'Click again to delete every saved answer')) return;
+    await this.clearHistory();
   }
 
   // The Library: saved answers and notes, one sheet with two tabs. It opens
@@ -75,18 +118,16 @@ export class HistoryPart {
       : history;
 
     if (!filtered.length) {
-      this.historyList.innerHTML = `<div class="history-empty">${
-        history.length
-          ? 'No matches.'
-          : 'No saved answers yet.<br>Open an AI chat, then click <strong>Save answer</strong> (or press Ctrl+Shift+S).'
-      }</div>`;
+      this.historyList.innerHTML = history.length
+        ? message(`No saved answers match “${this.historySearch.value.trim()}”`, { actions: [{ label: 'Clear the search', attr: 'data-act="clear-search"' }] })
+        : message('No saved answers yet. Press the bookmark under an answer to keep it here.');
       return;
     }
 
-    this.historyList.innerHTML = filtered.map(e => {
-      const date = new Date(e.ts).toLocaleString();
+    const shown = Math.max(PAGE, this._historyShown || 0);
+    this.historyList.innerHTML = filtered.slice(0, shown).map(e => {
+      const date = savedOn(e.ts);
       const answer = e.answer || '';
-      const preview = this.escapeHtml(answer.slice(0, 240)) + (answer.length > 240 ? '…' : '');
       const promptLine = e.prompt
         ? `<div class="history-prompt" title="${this.escapeHtml(e.prompt)}">${this.escapeHtml(e.prompt.slice(0, 140))}</div>`
         : '';
@@ -95,20 +136,45 @@ export class HistoryPart {
           <div class="history-meta">
             <span class="history-platform">${this.escapeHtml(e.platform || 'AI')}</span>
             ${e.topic ? `<button class="history-topic" data-topic="${this.escapeHtml(e.topic)}" title="Show answers about ${this.escapeHtml(e.topic)}">${this.escapeHtml(e.topic)}</button>` : ''}
-            <span class="history-date">${date}</span>
+            <time class="history-date" title="${FULL.format(new Date(e.ts))}">${date}</time>
           </div>
           ${promptLine}
-          <div class="history-answer" data-act="expand" data-id="${e.id}" title="Click to expand">${preview}</div>
+          <div class="history-answer md" data-act="expand" data-id="${e.id}">${this.savedPreview(e)}</div>
           <div class="history-item-actions">
+            ${answer.length > PREVIEW ? `<button class="history-btn" data-act="more" data-id="${e.id}" aria-expanded="false">Read all</button>` : ''}
             <button class="history-btn" data-act="copy" data-id="${e.id}">Copy</button>
             <button class="history-btn" data-act="notes" data-id="${e.id}">→ Notes</button>
             <button class="history-btn history-btn-danger" data-act="delete" data-id="${e.id}">Delete</button>
           </div>
         </div>`;
-    }).join('');
+    }).join('') + (filtered.length > shown
+      ? `<button type="button" class="history-btn history-more" data-act="page">Show older answers (${filtered.length - shown})</button>` : '');
+  }
+
+  // Previews are kept: the list is drawn again on every key of a search
+  savedPreview(entry) {
+    this._previews = this._previews || new WeakMap();
+    let html = this._previews.get(entry);
+    if (html == null) this._previews.set(entry, html = this.savedMarkdown(entry.answer || '', true));
+    return html;
+  }
+
+  // A saved answer as it looked when it was written; the preview is its start
+  savedMarkdown(answer, preview = false) {
+    const box = document.createElement('div');
+    box.innerHTML = renderMarkdown(preview && answer.length > PREVIEW ? answer.slice(0, PREVIEW) + '…' : answer).html;
+    box.querySelectorAll('.is-folded').forEach(el => el.classList.remove('is-folded'));
+    box.querySelectorAll('[data-md-act]').forEach(el => el.remove());
+    return box.innerHTML;
   }
 
   handleHistoryListClick(e) {
+    if (e.target.closest('[data-act="clear-search"]')) {
+      this.historySearch.value = '';
+      this.renderHistory();
+      this.historySearch.focus();
+      return;
+    }
     const topicEl = e.target.closest('.history-topic');
     if (topicEl) {
       this.historySearch.value = topicEl.dataset.topic;
@@ -123,19 +189,23 @@ export class HistoryPart {
     const btn = e.target.closest('.history-btn');
     if (!btn) return;
     const { act, id } = btn.dataset;
-    if (act === 'copy') this.copyHistoryEntry(id);
+    if (act === 'page') { this._historyShown = Math.max(PAGE, this._historyShown || 0) + PAGE; this.renderHistory(); return; }
+    if (act === 'more') this.toggleHistoryAnswer(btn.closest('.history-item').querySelector('.history-answer'));
+    else if (act === 'copy') this.copyHistoryEntry(id);
     else if (act === 'notes') this.insertHistoryToNotes(id);
     else if (act === 'delete') this.deleteHistoryEntry(id);
   }
 
   // Swap the short preview for the full answer (and back). Full text is only
-  // read on demand so the list stays light with 200 long entries.
+  // read on demand so the list stays light with many long entries.
   async toggleHistoryAnswer(el) {
-    if (window.getSelection()?.toString()) return; // don't collapse while selecting text
+    const btn = el.closest('.history-item').querySelector('[data-act="more"]');
+    if (!btn || window.getSelection()?.toString()) return; // all of it shows, or text is being selected
     const expanded = el.classList.toggle('expanded');
     const answer = (await this.getHistory()).find(x => x.id === el.dataset.id)?.answer || '';
-    el.textContent = expanded ? answer : answer.slice(0, 240) + (answer.length > 240 ? '…' : '');
-    el.title = expanded ? 'Click to collapse' : 'Click to expand';
+    el.innerHTML = this.savedMarkdown(answer, !expanded);
+    btn.textContent = expanded ? 'Show less' : 'Read all';
+    btn.setAttribute('aria-expanded', String(expanded));
   }
 
   async copyHistoryEntry(id) {
@@ -143,7 +213,7 @@ export class HistoryPart {
     if (!entry) return;
     try {
       await navigator.clipboard.writeText(entry.answer || '');
-      this.showNotification('📋 Answer copied to clipboard');
+      this.showNotification('Answer copied');
     } catch (err) {
       console.error('[Yavar] Failed to copy history entry:', err);
     }
@@ -152,8 +222,7 @@ export class HistoryPart {
   async insertHistoryToNotes(id) {
     const entry = (await this.getHistory()).find(x => x.id === id);
     if (!entry) return;
-    this.appendToNotes(entry);
-    this.showNotification('📝 Added to notes');
+    if (await this.appendToNotes(entry)) this.showNotification('📝 Added to notes');
   }
 
   // Everything in the Library as one Markdown file: the saved answers, then the notes

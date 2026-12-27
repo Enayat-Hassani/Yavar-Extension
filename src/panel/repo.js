@@ -4,6 +4,7 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 import { idbGet, idbSet } from '../utils/idb.js';
+import { folderId, folderById } from '../utils/folders.js';
 import {
   parseGitHubUrl,
   refCandidates,
@@ -53,9 +54,9 @@ export class RepoPart {
     if (res.ok) return res;
     const err = new Error(
       res.status === 403 || res.status === 429
-        ? (token ? 'GitHub rate limit or access denied' : 'GitHub rate limit hit (60/hr without a token), add a free token in Settings')
+        ? (token ? 'GitHub rate limit or access denied' : 'GitHub rate limit hit (60/hr without a token), add a free token in Settings → Data & access')
         : res.status === 404
-          ? (token ? notFound : 'not found (private repo? add a GitHub token in Settings)')
+          ? (token ? notFound : 'not found (private repo? add a GitHub token in Settings → Data & access)')
           : 'GitHub ' + res.status);
     err.status = res.status;
     throw err;
@@ -319,7 +320,7 @@ export class RepoPart {
       } });
       await this.showReaderTab();
     } catch (e) {
-      this.showNotification('⚠️ Could not open ' + path.split('/').pop() + ': ' + e.message);
+      this.showProblem('Could not open ' + path.split('/').pop() + ': ' + e.message);
     }
   }
 
@@ -330,8 +331,7 @@ export class RepoPart {
     const t = this.repoTree;
     if (r.source === 'local') {
       if (t?.source === 'local' && t.repo === r.repo && this.localRoot) return true;
-      const recent = ((await idbGet('recentFolders')) || []).map(x => x.handle);
-      const handle = [await idbGet('lastFolder'), ...recent].find(h => h?.name === r.repo);
+      const handle = await folderById(r.repo);
       if (!handle || (await handle.queryPermission({ mode: 'read' })) !== 'granted') return false;
       return this.openLocalFolder({ handle });
     }
@@ -374,11 +374,11 @@ export class RepoPart {
   async quickAddActiveFile(mode = null) {
     try {
       if (!(await this.ensureRepoTree()) || !this.activeRepoFile) {
-        this.showNotification('⚠️ Open a file on GitHub first');
+        this.showProblem('Open a file on GitHub first');
         return;
       }
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
       return;
     }
     const { path, lines } = this.activeRepoFile;
@@ -416,6 +416,7 @@ export class RepoPart {
   // chosen from the recent list. Otherwise the system folder picker opens.
   async openLocalFolder({ reuse = false, handle: chosen = null } = {}) {
     let tree;
+    let id = '';   // what tells this folder from another with its name
     try {
       if (window.showDirectoryPicker) {
         let handle = chosen || (reuse ? await idbGet('lastFolder') : null);
@@ -425,7 +426,7 @@ export class RepoPart {
         }
         if (!handle) handle = await window.showDirectoryPicker({ id: 'yavar-reader', mode: 'read' });
         idbSet('lastFolder', handle);
-        await this.rememberFolder(handle);
+        id = await this.rememberFolder(handle);
         this.localRoot = handle;
         this.showNotification(`Reading ${handle.name}…`);
         tree = await this.scanDirectoryHandle(handle);
@@ -446,7 +447,7 @@ export class RepoPart {
     }
 
     this.repoTree = {
-      source: 'local', owner: '', repo: tree.name, ref: '', truncated: tree.truncated,
+      source: 'local', owner: '', repo: id || tree.name, ref: '', truncated: tree.truncated,
       items: tree.items, ...this.deriveTree(tree)
     };
     this.localFiles = tree.files;
@@ -540,16 +541,17 @@ export class RepoPart {
     return this.truncateText(await file.text(), maxChars);
   }
 
-  // The last few folders opened, newest first, for "Read a project folder"
+  // The last few folders opened, newest first, for "Read a project folder".
+  // Resolves to the folder's id (utils/folders.js).
   async rememberFolder(handle) {
-    const recent = (await idbGet('recentFolders')) || [];
+    const id = await folderId(handle);
     const others = [];
-    for (const r of recent) {
-      let same = r.name === handle.name;
-      try { same = same && await r.handle.isSameEntry(handle); } catch (e) { /* treat same name as same */ }
-      if (!same) others.push(r);
+    for (const r of (await idbGet('recentFolders')) || []) {
+      const name = await folderId(r.handle);
+      if (name !== id) others.push({ ...r, name });
     }
-    await idbSet('recentFolders', [{ name: handle.name, handle, ts: Date.now() }, ...others].slice(0, 6));
+    await idbSet('recentFolders', [{ name: id, handle, ts: Date.now() }, ...others].slice(0, 6));
+    return id;
   }
 
   // A small preview card for a README: first paragraph, plus one-click actions.
@@ -601,7 +603,7 @@ export class RepoPart {
     this._sendingFiles = true;
     const { repo } = this.repoTree;
     const repoName = this.repoDisplayName();
-    this.showNotification(`📄 Reading ${paths.length === 1 ? paths[0].split('/').pop() : paths.length + ' files'}…`);
+    this.showNotification(`Reading ${paths.length === 1 ? paths[0].split('/').pop() : paths.length + ' files'}…`);
 
     try {
       let files = await this.fetchRepoFilesMany(paths);
@@ -623,6 +625,7 @@ export class RepoPart {
       const brief = question && t ? await this.projectBriefFor(packProject) : '';
       if (brief) question = `${brief}\n\n${question}`;
       if (question) question += `\n\n${NEED_RULE}`;
+      const whole = lines ? [] : files.map(f => f.path);   // a few lines of a file: the rest can still be asked for
       const totalChars = files.reduce((n, f) => n + f.content.length, 0);
 
       const modeLabel = READ_MODES.find(m => m.id === mode)?.label || 'Explain';
@@ -637,14 +640,14 @@ export class RepoPart {
             : files.length <= 3 ? files.map(f => f.path.split('/').pop()).join(', ') : `${files.length} files`,
           title: files.map(f => f.path).join('\n'), filename: fname, content: this.packFor(files),
           what: single ? what : `${files.length} files from ${repoName} (${files.map(f => f.path).join(', ')}) with a map of the repository`,
-          repo: repoName
+          repo: repoName, project: packProject, paths: whole
         });
         this.threadInput?.focus();
       } else if (single && single.content.length <= 4000) {
         // Small single file: inline, so the code is visible in the chat
         const block = `\`${single.path}\`${single.lines ? ` (lines ${single.lines.start}-${single.lines.end})` : ''} from ${repoName}. ` +
           `${LINE_NUMBER_NOTE}\n\n${fencedFile(single)}`;
-        this.askInThread({ title: modeLabel, sub: repoName, label, prompt: `${block}\n\n${question}`, project: packProject });
+        this.askInThread({ title: modeLabel, sub: repoName, label, prompt: `${block}\n\n${question}`, project: packProject, paths: whole });
       } else {
         // Several (or big) files: ONE attachment with a repo map, then the question
         const fname = single
@@ -653,17 +656,16 @@ export class RepoPart {
         question = `The attached "${fname}" contains ${single ? what : `${files.length} files from ${repoName}`}` +
           `${single ? '' : ` (${files.map(f => f.path).join(', ')})`}, starting with a map of the repository.\n\n${question}`;
         this.askInThread({ title: modeLabel, sub: repoName, label, prompt: question,
-          attachments: [{ filename: fname, content: this.packFor(files) }], project: packProject });
+          attachments: [{ filename: fname, content: this.packFor(files) }], project: packProject, paths: whole });
       }
 
       await this.markRead(files.map(f => f.path));
       this._readingContext = { label: repoName, ts: Date.now() };
       const size = `~${formatCount(estimateTokens(totalChars))} tokens`;
-      this.showNotification(failed.length
-        ? `⚠️ Sent ${files.length}, skipped ${failed.length} (${failed[0].error})`
-        : `📎 ${question ? 'Sent' : 'Attached'} ${files.length === 1 ? files[0].path.split('/').pop() : files.length + ' files'} (${size})`);
+      if (failed.length) this.showProblem(`Sent ${files.length}, skipped ${failed.length} (${failed[0].error})`);
+      else this.showNotification(`${question ? 'Sent' : 'Attached'} ${files.length === 1 ? files[0].path.split('/').pop() : files.length + ' files'} (${size})`);
     } catch (e) {
-      this.showNotification('⚠️ Could not read: ' + e.message);
+      this.showProblem('Could not read: ' + e.message);
     } finally {
       this._sendingFiles = false;
       }

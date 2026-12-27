@@ -11,8 +11,8 @@ test('⋯ leaves out what the start page shows, and + leaves out what cannot be 
   const b = await launch();
   try {
     const page = await b.open('sidepanel.html');
-    const home = await page.evaluate(() => [...document.querySelectorAll('.home [data-home]')].map(x => x.dataset.home));
-    assert.deepEqual(home, ['read_folder', 'review_changes', 'ideas']);
+    const home = await page.evaluate(() => [...document.querySelectorAll('.home-group [data-home]')].map(x => x.dataset.home));
+    assert.deepEqual(home, ['read_folder', 'ideas']);
 
     await page.click('#app-more');
     const more = await ids(page);
@@ -22,7 +22,7 @@ test('⋯ leaves out what the start page shows, and + leaves out what cannot be 
     await page.evaluate(() => document.getElementById('tool-menu').classList.add('hidden'));
 
     await page.click('#composer-add');
-    assert.deepEqual(await ids(page), ['pick_local'], 'no tab open: only the folder can be added, and no prompts row');
+    assert.deepEqual(await ids(page), ['pick_local', 'choose_tab'], 'no page in your tab: only a folder or another tab can be added, and no prompts row');
     assert.match(await page.textContent('#tool-menu-list .lens-note'), /Open a web page/);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#tool-menu-list [disabled]').length), 0);
     await page.evaluate(() => document.getElementById('tool-menu').classList.add('hidden'));
@@ -34,7 +34,7 @@ test('⋯ leaves out what the start page shows, and + leaves out what cannot be 
       p._turns = [{ q: 'hi', a: 'hello', by: 'x', el: p.threadBody.firstChild }];
     });
     await page.click('#app-more');
-    assert.deepEqual(await ids(page), ['read_folder', 'review_changes', 'ideas', 'library', 'carry_over', 'settings']);
+    assert.deepEqual(await ids(page), ['read_folder', 'ideas', 'library', 'carry_over', 'settings']);
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });

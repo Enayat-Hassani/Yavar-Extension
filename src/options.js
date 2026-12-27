@@ -1,19 +1,20 @@
 // Options Page - the one place for Yavar's settings
 
+import { escapeHtml } from './utils/html.js';
+import { collect, merge, summary } from './utils/backup.js';
 import { loadTemplates, saveTemplates, DEFAULT_TEMPLATES } from './utils/templates.js';
 import { loadModels } from './utils/models.js';
 import { COACH_KEY, coachSteps, lacksAttempt, loadCoach } from './utils/coach.js';
 import { IDEAS_KEY, ideaSteps, lacksText, loadIdeas } from './utils/ideas.js';
 import { PROMPTS_KEY, editableIntents, loadEdits } from './utils/intents.js';
 import { pingMorfia } from './utils/material.js';
-import { esc } from './utils/markdown.js';
 import { OPENROUTER_BASE, DEFAULT_MONTHLY_CAP, isFreeModel, loadApiConfig, buildRoute, askWithBudget, loadSpend, spentThisMonth } from './utils/llm.js';
 
 const DEFAULT_SETTINGS = {
   defaultAI: 'chatgpt',
   enableFloatingMenu: true,
   disabledSites: [],
-  autoSubmit: false,
+  autoSubmit: true,
   tempChats: true,
   inChatButtons: true,
   answerWith: 'chat',
@@ -143,6 +144,7 @@ class OptionsPage {
     });
 
     this.exportSettingsBtn.addEventListener('click', () => this.exportSettings());
+    document.getElementById('backup-btn').addEventListener('click', () => this.exportSettings({ everything: true }));
     this.importSettingsBtn.addEventListener('click', () => this.importFileInput.click());
     this.importFileInput.addEventListener('change', (e) => this.handleImport(e));
     this.resetSettingsBtn.addEventListener('click', () => this.resetSettings());
@@ -181,10 +183,8 @@ class OptionsPage {
       this.persistCoach();
     });
     this.templatesList?.addEventListener('change', (e) => this.handleTemplateEdit(e));
-    // Don't lose a debounced template edit when the tab closes
-    window.addEventListener('pagehide', () => {
-      if (this._persistTimer) this.persistTemplates();
-    });
+    // Don't lose the last edit when the tab closes
+    window.addEventListener('pagehide', () => this.saveWaiting());
     this.templatesList?.addEventListener('click', (e) => {
       const del = e.target.closest('[data-del]');
       if (del) this.deleteTemplate(parseInt(del.dataset.del, 10));
@@ -250,7 +250,7 @@ class OptionsPage {
 
     this.modelsList.innerHTML = this.models.map(m => `
       <div class="model-row">
-        <span class="model-row-icon" data-model="${this.escapeHtml(m.id)}" aria-hidden="true">${m.id === 'chatgpt' ? 'GPT' : this.escapeHtml((m.name || '?').trim().charAt(0).toUpperCase())}</span>
+        <span class="model-row-icon" data-model="${this.escapeHtml(m.id)}" aria-hidden="true">${this.escapeHtml((m.name || '?').trim().replace(/^(.)(.?).*$/, (_, a, b) => a.toUpperCase() + b.toLowerCase()))}</span>
         <span class="model-row-info">
           <span class="model-row-name">${this.escapeHtml(m.name)}</span>
           <span class="model-row-url">${this.escapeHtml(m.url)}</span>
@@ -362,7 +362,9 @@ class OptionsPage {
   // the chosen models (kept in the order you chose them)
   async loadFreeModels() {
     const btn = document.getElementById('load-free-models');
+    const label = btn.textContent;
     btn.disabled = true;
+    btn.textContent = 'Loading…';
     try {
       const res = await fetch(`${OPENROUTER_BASE}/models`);
       if (!res.ok) throw new Error('OpenRouter answered ' + res.status);
@@ -374,6 +376,7 @@ class OptionsPage {
       this.showToast('Could not load the models: ' + e.message, true);
     } finally {
       btn.disabled = false;
+      btn.textContent = label;
     }
   }
 
@@ -410,6 +413,8 @@ class OptionsPage {
 
   async testApi() {
     const out = document.getElementById('test-api-result');
+    const btn = document.getElementById('test-api');
+    btn.disabled = true;   // one test at a time: a paid model may answer
     const route = buildRoute(await loadApiConfig());
     out.textContent = 'Asking…';
     try {
@@ -420,6 +425,8 @@ class OptionsPage {
       if (step.paid) this.showSpend();
     } catch (e) {
       out.textContent = '✕ ' + e.message;
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -469,7 +476,7 @@ class OptionsPage {
     if (!site) return;
     let domain = site;
     try {
-      domain = new URL(site.startsWith('http') ? site : `https://${site}`).hostname;
+      domain = new URL(/^https?:/i.test(site) ? site : `https://${site}`).host;   // a local app keeps its port
     } catch (e) { /* use as typed */ }
     const sites = this.settings.disabledSites || [];
     if (!sites.includes(domain)) await this.saveSetting({ disabledSites: [...sites, domain] });
@@ -501,7 +508,8 @@ class OptionsPage {
   // Data Management
   // Exports everything a user would miss on a new machine: settings, prompt
   // templates and custom models. (The GitHub token is left out on purpose.)
-  async exportSettings() {
+  // `everything`: a backup, with the answers, notes and reading progress too
+  async exportSettings({ everything = false } = {}) {
     const { aiModels } = await chrome.storage.sync.get('aiModels');
     const data = {
       yavarExport: 1,
@@ -510,15 +518,16 @@ class OptionsPage {
       coach: this.coach,
       review: this.review,
       ideas: this.ideas,
-      aiModels: Array.isArray(aiModels) ? aiModels : undefined
+      aiModels: Array.isArray(aiModels) ? aiModels : undefined,
+      data: everything ? collect(await chrome.storage.local.get(null)) : undefined
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `yavar-settings-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `yavar-${everything ? 'backup' : 'settings'}-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    this.showToast('Settings exported');
+    this.showToast(everything ? 'Backup saved to your downloads' : 'Settings exported');
   }
 
   async handleImport(event) {
@@ -529,6 +538,16 @@ class OptionsPage {
       const parsed = JSON.parse(await file.text());
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('Invalid settings file');
+      }
+
+      // Your own things first: if they don't fit, nothing at all is changed
+      let restored = '';
+      if (parsed.yavarExport && parsed.data) {
+        const joined = merge(await chrome.storage.local.get(null), parsed.data);
+        restored = summary(joined);
+        // An open Yavar takes the notes as another window's writing
+        if (joined.patch.yavarNotes) joined.patch.yavarNotesBy = { id: 'restore', n: Date.now() };
+        if (Object.keys(joined.patch).length) await chrome.storage.local.set(joined.patch);
       }
 
       // New format wraps sections; old exports were the bare settings object.
@@ -573,7 +592,8 @@ class OptionsPage {
           if (typeof body === 'string' && body.trim() && !lacksAttempt(body)) prompts[s.id] = body;
         }
         this.coach = { about: typeof parsed.coach.about === 'string' ? parsed.coach.about : '', prompts };
-        await this.persistCoach();
+        this.persistCoach();
+        await this.saveWaiting();
         this.renderCoach();
       }
 
@@ -592,7 +612,8 @@ class OptionsPage {
       if (parsed.yavarExport && parsed.review && typeof parsed.review === 'object') {
         this.review = Object.fromEntries(editableIntents().map(s => [s.id, parsed.review[s.id]])
           .filter(([, body]) => typeof body === 'string' && body.trim()));
-        await this.persistReview();
+        this.persistReview();
+        await this.saveWaiting();
         this.renderReview();
       }
 
@@ -604,10 +625,10 @@ class OptionsPage {
 
       this.populateForm();
       await this.loadModelsList();
-      this.showToast('Settings imported');
+      this.showToast(!parsed.data ? 'Settings imported' : restored ? `Restored ${restored}` : 'Everything in this backup was already here');
     } catch (error) {
       console.error('[Yavar] Failed to import settings:', error);
-      this.showToast('Import failed - check the file format', true);
+      this.showToast(/quota/i.test(error.message) ? "Not enough room in Yavar's storage: delete some saved answers, then try again" : "Couldn't read this file: it isn't a Yavar backup or settings file", true);
     }
 
     event.target.value = '';
@@ -675,8 +696,7 @@ class OptionsPage {
 
     // Debounced: every keystroke would otherwise be a storage.sync write, and
     // sync allows only ~120 writes per minute.
-    clearTimeout(this._persistTimer);
-    this._persistTimer = setTimeout(() => this.persistTemplates(), 400);
+    this.saveSoon('templates', () => saveTemplates(this.templates));
   }
 
   addTemplate() {
@@ -709,20 +729,13 @@ class OptionsPage {
     this.renderTemplates();
   }
 
-  async persistTemplates() {
-    clearTimeout(this._persistTimer);
-    try {
-      await saveTemplates(this.templates);
-    } catch (error) {
-      console.error('[Yavar] Failed to save templates:', error);
-      // Most likely the 8 KB per-item sync quota: templates are stored together
-      this.showToast(/quota/i.test(error.message) ? 'Templates too large to sync - shorten a prompt' : 'Could not save templates', true);
-    }
+  persistTemplates() {
+    return this.saveNow('templates', () => saveTemplates(this.templates));
   }
 
   // ===== Pages =====
   showPage() {
-    const pages = ['general', 'prompts', 'labs'];
+    const pages = ['general', 'models', 'prompts', 'data', 'labs'];
     const page = pages.find(p => location.hash === '#' + p) || 'general';
     for (const p of pages) document.getElementById('page-' + p).hidden = p !== page;
     document.querySelectorAll('.page-nav a').forEach(a => {
@@ -761,18 +774,30 @@ class OptionsPage {
   }
 
   persistReview() {
-    clearTimeout(this._reviewTimer);
-    return new Promise((resolve) => {
-      this._reviewTimer = setTimeout(async () => {
-        try {
-          await chrome.storage.sync.set({ [PROMPTS_KEY]: this.review });
-        } catch (error) {
-          console.error('[Yavar] Failed to save the prompts:', error);
-          this.showToast('Could not save the prompts', true);
-        }
-        resolve();
-      }, 400);
-    });
+    return this.saveSoon('prompts', () => chrome.storage.sync.set({ [PROMPTS_KEY]: this.review }));
+  }
+
+  // Saved once typing pauses: storage.sync allows about 120 writes a minute.
+  // What still waits when the page closes is saved then (saveWaiting).
+  saveSoon(what, write) {
+    this._saves = this._saves || new Map();
+    clearTimeout(this._saves.get(what)?.timer);
+    this._saves.set(what, { write, timer: setTimeout(() => this.saveNow(what, write), 400) });
+  }
+
+  async saveNow(what, write) {
+    clearTimeout(this._saves?.get(what)?.timer);
+    this._saves?.delete(what);
+    try {
+      await write();
+    } catch (error) {
+      console.error(`[Yavar] Failed to save the ${what}:`, error);
+      this.showToast(/quota/i.test(error.message) ? `The ${what} are too large to sync: shorten one` : `Could not save the ${what}`, true);
+    }
+  }
+
+  saveWaiting() {
+    return Promise.all([...(this._saves || [])].map(([what, { write }]) => this.saveNow(what, write)));
   }
 
   // ===== Ideas rounds =====
@@ -871,24 +896,12 @@ class OptionsPage {
     this.renderCoach();
   }
 
-  // Debounced: storage.sync allows about 120 writes a minute
   persistCoach() {
-    clearTimeout(this._coachTimer);
-    return new Promise((resolve) => {
-      this._coachTimer = setTimeout(async () => {
-        try {
-          await chrome.storage.sync.set({ [COACH_KEY]: this.coach });
-        } catch (error) {
-          console.error('[Yavar] Failed to save the coach prompts:', error);
-          this.showToast(/quota/i.test(error.message) ? 'Coach prompts too large to sync - shorten one' : 'Could not save the coach prompts', true);
-        }
-        resolve();
-      }, 400);
-    });
+    return this.saveSoon('coach prompts', () => chrome.storage.sync.set({ [COACH_KEY]: this.coach }));
   }
 
   escapeHtml(text) {
-    return esc(text ?? '');
+    return escapeHtml(text);
   }
 }
 

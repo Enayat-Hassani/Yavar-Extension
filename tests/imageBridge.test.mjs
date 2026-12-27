@@ -139,3 +139,22 @@ test('text jobs have no auto reply, and a reply needs a question first', async (
   await post(`/jobs/${id}/error`, { message: 'x' });
   assert.equal((await post('/jobs', { site: 'chatgpt', prompt: 'p', out_dir: root, name: 'u', auto_reply: 5 })).status, 400);
 });
+
+test("the panel keeps a thread's chat for ten minutes after its last job, then closes it", async (t) => {
+  const { ImageBridgePart } = await import('../src/panel/imagebridge.js');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('no server'); });
+  let closed = 0;
+  const panel = new ImageBridgePart();
+  Object.assign(panel, { _jobChat: { close: () => { closed++; } }, _jobThread: 'round-1', _jobChatUsed: Date.now() });
+  const pass = async (ms) => {
+    for (let i = 0; i < ms; i += 30000) { t.mock.timers.tick(30000); await new Promise(r => setImmediate(r)); }
+  };
+  panel.startImageBridge();
+  await new Promise(r => setImmediate(r));
+  await pass(9.5 * 60000);
+  assert.equal(closed, 0);
+  await pass(60000);
+  assert.equal(closed, 1);
+  assert.equal(panel._jobThread, null, 'the next job of the thread opens a new chat');
+});
