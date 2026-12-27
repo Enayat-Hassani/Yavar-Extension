@@ -73,13 +73,16 @@ test('a repository is asked a question: Yavar finds the files, and the answer op
     assert.match(sent[0][1], /return 3/);
     assert.match(await page.textContent('.thread-read'), /src\/retry\.js/);
     assert.equal(await page.locator('.answer-card .file-ref').count(), 1);
-    // The next question goes to the project too, in one message
+    // The next question goes to the project too, in one message, with the
+    // files a search finds for it that the chat hasn't got
     assert.equal(await page.locator('.composer-tool').count(), 1);
     await page.fill('#thread-input', 'And the list?');
     await page.keyboard.press('Enter');
     await answered(page, 2);
     assert.equal(chat.got.length, 3);
     assert.match(chat.got[2], /NEED: path/);
+    assert.match(chat.got[2], /more files that may help: `src\/list\.js`/);
+    assert.deepEqual(chat.files, [[], ['r-files.md'], ['r-files-2.md']]);
     // Without the chip, a question is a plain one again
     await page.click('[data-clear-tool]');
     await page.fill('#thread-input', 'Thanks');

@@ -371,6 +371,12 @@ function globRe(glob) {
     else if (glob.startsWith('**', k)) { out += '.*'; k += 1; }
     else if (glob[k] === '*') out += '[^/]*';
     else if (glob[k] === '?') out += '[^/]';
+    else if (glob[k] === '\\' && k + 1 < glob.length) out += escapeRe(glob[++k]);
+    else if (glob[k] === '[' && glob.indexOf(']', k + 2) > 0) {   // one of these: *.py[cod]
+      const end = glob.indexOf(']', k + 2);
+      out += `[${glob.slice(k + 1, end).replace(/^!/, '^').replace(/[\\[\]]/g, '\\$&')}]`;
+      k = end;
+    }
     else out += escapeRe(glob[k]);
   }
   return out;
@@ -388,15 +394,26 @@ export function ignoreRules(sources) {
       if (dirOnly) line = line.slice(0, -1);
       const anchored = line.includes('/');
       line = line.replace(/^\//, '');
-      rules.push({ negate, re: new RegExp(`^${dir ? escapeRe(dir) + '/' : ''}${anchored ? '' : '(?:.*/)?'}${globRe(line)}${dirOnly ? '/' : '(?:/|$)'}`) });
+      try {
+        rules.push({ negate, dirOnly, re: new RegExp(`^${dir ? escapeRe(dir) + '/' : ''}${anchored ? '' : '(?:.*/)?'}${globRe(line)}$`) });
+      } catch (e) { /* not a pattern git would take either */ }
     }
   }
-  return (path) => {
+  const matches = (path, isDir) => {
     let ignored = false;
-    for (const r of rules) if (r.re.test(path)) ignored = !r.negate;
+    for (const r of rules) if ((isDir || !r.dirOnly) && r.re.test(path)) ignored = !r.negate;
     return ignored;
   };
+  // Nothing inside an ignored folder comes back, whatever a later ! says
+  const dirs = new Map([['', false]]);
+  const dirIgnored = (path) => {
+    if (!dirs.has(path)) dirs.set(path, dirIgnored(parentOf(path)) || matches(path, true));
+    return dirs.get(path);
+  };
+  return (path, isDir = false) => (isDir ? dirIgnored(path) : dirIgnored(parentOf(path)) || matches(path, false));
 }
+
+const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 // The diff between a commit and the files on disk: the files git tracks that
 // changed or went missing, and new files .gitignore doesn't exclude. A

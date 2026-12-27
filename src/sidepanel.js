@@ -941,7 +941,7 @@ class YavarSidePanel {
   // question is on its files (`paths`, sent whole with it), so the answer may
   // ask for more of them. `prepare(status)`: work before the question can go
   // (finding its files), giving { prompt, attachments, paths, done }
-  async askInThread({ title, sub = '', label, typed = label, prompt, attachments = [], items = [], project = null, paths = [], prepare = null }) {
+  async askInThread({ title, sub = '', label, typed = label, prompt, attachments = [], items = [], project = null, paths = [], prepare = null, note = '', again = null }) {
     if (!this.appView) return null;
     if (this.threadBusy()) { this.showNotification('Wait for the current answer, or press ■ to stop it'); return null; }
     this.openThread({ title, sub });
@@ -949,7 +949,9 @@ class YavarSidePanel {
     this.addThreadQuestion(label, items, typed);
     const asked = this.threadBody.lastElementChild;
     this.setBusy(true);
-    this._asking = label;   // kept, should the panel close before the answer
+    // Kept, should the panel close before the answer: `again` is what asks it
+    // once more, plain data (a question on a project looks for its files anew)
+    this._asking = { label, again: again || { ask: { title, sub, label, typed, prompt, attachments, items, project, paths, note } } };
     this.keepThread();
     try {
       const name = this.answerWith === 'api' ? 'API' : this.getCurrentModel()?.name || 'Answer';
@@ -972,34 +974,38 @@ class YavarSidePanel {
           status.done();
         }
       }
-      const text = await this.showAnswerIn(this.threadBody, name, prompt, { attachments, collapsible: false, saveAs: { prompt: label } });
-      if (text) done?.();
-      // The files go to the chat that asked; an API answer has no such chat
+      const text = await this.showAnswerIn(this.threadBody, name, prompt, { attachments, note, collapsible: false, saveAs: { prompt: label } });
+      // The files go to the chat that asked; an API answer has no such chat.
+      // Files it didn't take go with the next question instead.
       const chat = this._chatSession;
+      const lost = !!chat?.lost.length;
+      if (text) done?.(lost);
       if (!text || !project || !chat || this.answerWith === 'api') return text;
-      paths.forEach(p => chat.files.add(p));
+      if (!lost) paths.forEach(p => chat.files.add(p));
       return await this.answerWithFiles(this.threadBody, name, text, project, chat);
     } finally {
       this.setBusy(false);
-      this._asking = '';
+      this._asking = null;
       this.keepThread();
       document.getElementById('thread-private')?.classList.toggle('hidden', !this._chatIsTemp || this.answerWith === 'api');
       setTimeout(() => this.sendNext());   // once whoever asked has its answer
     }
   }
 
-  // `undo`: a button that takes back what the message says was done
-  showNotification(text, { undo = null, problem = false } = {}) {
+  // `undo`: a button that takes back what the message says was done.
+  // `action`: { label, run }, a button that does something else about it.
+  showNotification(text, { undo = null, action = undo && { label: 'Undo', run: undo }, problem = false } = {}) {
     this.notificationText.textContent = text;
     this.notificationBar.classList.toggle('is-problem', problem);
     this.notificationBar.classList.remove('hidden');
     this.placeNotification();
-    this.notificationUndo.hidden = !undo;
-    this._undo = undo;
+    this.notificationUndo.hidden = !action;
+    this.notificationUndo.textContent = action?.label || '';
+    this._undo = action?.run || null;
 
     // Restart the timer so a newer message isn't hidden by an older one's timeout
     clearTimeout(this._notificationTimer);
-    this._notificationTimer = setTimeout(() => this.hideNotification(), undo ? 10000 : problem ? 7000 : 4000);
+    this._notificationTimer = setTimeout(() => this.hideNotification(), action ? 10000 : problem ? 7000 : 4000);
   }
 
   // Above the message box or a sheet's dock, so it covers neither them nor
@@ -1010,9 +1016,11 @@ class YavarSidePanel {
     this.notificationBar.style.bottom = `${(under?.offsetHeight || 0) + 14}px`;
   }
 
-  // Something didn't work: marked, and up longer
+  // Something didn't work: marked, and up longer. What a GitHub token fixes
+  // comes with the way to add one, as in utils/states.js.
   showProblem(text) {
-    this.showNotification(text.charAt(0).toUpperCase() + text.slice(1), { problem: true });
+    this.showNotification(text.charAt(0).toUpperCase() + text.slice(1), { problem: true,
+      ...(/GitHub token|free token/.test(text) && { action: { label: 'Add token', run: () => this.openSettings('data') } }) });
   }
 
   hideNotification() {

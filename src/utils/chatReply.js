@@ -3,9 +3,15 @@
 // in (panel/sidechat.js).
 
 // An error with what kind it is, so whoever shows it can offer the right way on:
-// stopped, closed, signin, limit, unsent, silent, site
+// stopped, closed, signin, limit, unsent, silent, unreadable, site
 export function chatError(text, kind = '') {
   return Object.assign(new Error(text), { kind });
+}
+
+// Files the chat shows no sign of having taken
+export function lostNote(names, chat) {
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  return `${chat} doesn't seem to have taken ${list}, so this answer may be written without ${names.length > 1 ? 'them' : 'it'}`;
 }
 
 // The error to reject a request with, or null when the reply isn't a failure.
@@ -20,8 +26,9 @@ export function replyFailure(data, name = 'the chat') {
       ? [`${name} asks you to sign in. Show the chat, sign in there, then ask again`, 'signin']
       : [`${name}'s message box wasn't found. Show the chat to see what it needs`, 'closed'],
     ANSWER_WATCH_LIMIT: [`${name} says: "${site}"`, 'limit'],
-    ANSWER_WATCH_STALLED: [`no reply from ${name}`, 'silent'],
-    ANSWER_WATCH_TIMEOUT: [`no reply from ${name}`, 'silent'],
+    ANSWER_WATCH_STALLED: [`no reply from ${name}. Show the chat to see what it says`, 'silent'],
+    ANSWER_WATCH_TIMEOUT: [`no reply from ${name}. Show the chat to see what it says`, 'silent'],
+    ANSWER_WATCH_UNREADABLE: [`${name} wrote something Yavar couldn't read. Show the chat to see it there`, 'unreadable'],
     IMAGE_FAILED: ['no picture appeared in the chat'],
     ANSWER_WATCH_ERROR: [`${name} showed "${site}"`, 'site']
   }[data.action];

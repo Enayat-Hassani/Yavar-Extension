@@ -32,3 +32,11 @@ test('an answer is asked for from the code, with its lines', () => {
   assert.match(p, /START-END/);
   assert.doesNotMatch(answerPrompt({ repo: 'o/r', question: 'Why?' }), /attached/);
 });
+
+test('a later question brings the files its search finds that the chat has not got', async () => {
+  const { moreFiles } = await import('../src/utils/find.js');
+  const hits = [{ path: 'a.js', score: 10 }, { path: 'b.js', score: 6 }, { path: 'c.js', score: 1 }];
+  assert.deepEqual(moreFiles(hits, [], 'q', () => false), ['a.js', 'b.js']);
+  assert.deepEqual(moreFiles(hits, [], 'q', (p) => p === 'a.js'), ['b.js']);
+  assert.deepEqual(moreFiles([], ['src/cart.js', 'src/x.js'], 'where is the cart', () => false), ['src/cart.js']);
+});

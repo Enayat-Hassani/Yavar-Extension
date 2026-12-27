@@ -70,10 +70,18 @@ export function foundFiles(reply, fileSet, question, hits = []) {
   return likelyFiles([...fileSet].filter(p => isReadablePath(p) && !isSecretPath(p)), question, 4);
 }
 
+// For a later question in a chat that has files already: what a search found
+// near the top of its list, and files named like the question, that the chat
+// hasn't got (`has(path)`). None when the best ones are there already.
+export function moreFiles(hits, paths, question, has, max = 3) {
+  const best = hits.length ? hits.filter(h => h.score >= hits[0].score * 0.5).map(h => h.path) : likelyFiles(paths, question, max);
+  return best.slice(0, max).filter(p => isReadablePath(p) && !isSecretPath(p) && !has(p));
+}
+
 // The question itself, once its files are attached (`fname`), or a follow-up
-// in a chat that has files already (no fname)
-export function answerPrompt({ repo, question, fname = '', paths = [] }) {
-  const files = fname ? `The attached "${fname}" has the files that should answer it: ${paths.map(p => `\`${p}\``).join(', ')}.\n\n` : '';
+// in a chat that has files already (`more`: these are added to them)
+export function answerPrompt({ repo, question, fname = '', paths = [], more = false }) {
+  const files = fname ? `The attached "${fname}" has ${more ? 'more files that may help' : 'the files that should answer it'}: ${paths.map(p => `\`${p}\``).join(', ')}.\n\n` : '';
   return `My question about the code of ${repo}: ${question}\n\n${files}` +
     `Answer it from the code: the direct answer first, in a sentence or two, then how the code does it, step by step. ` +
     `If the files don't show it, say so rather than guess.\n\n${CITE_RULE}\n\n${NEED_RULE}`;

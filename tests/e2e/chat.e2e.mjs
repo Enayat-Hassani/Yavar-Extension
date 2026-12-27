@@ -131,3 +131,90 @@ for (const id of ['claude', 'gemini']) {
     } finally { await b.close(); }
   });
 }
+
+test('a file the chat does not take is said on the answer, and one it takes is not', async () => {
+  const { b, chat, page } = await start({ refuse: true });
+  try {
+    const send = () => page.evaluate(async () => {
+      const p = window.__panel;
+      await p.askInThread({ title: 'Yavar', label: 'q', prompt: 'q', attachments: [{ filename: 'notes.md', content: 'hello' }] });
+      return { warn: [...document.querySelectorAll('.answer-card')].pop().querySelector('.answer-warn')?.textContent || '', lost: p._chatSession.lost };
+    });
+    const r = await send();
+    assert.match(r.warn, /ChatGPT doesn't seem to have taken notes\.md/);
+    assert.deepEqual(r.lost, ['notes.md']);
+    chat.refuse = false;
+    assert.deepEqual(await send(), { warn: '', lost: [] });
+    assert.deepEqual(chat.files, [[], ['notes.md']]);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+for (const model of ['chatgpt', 'claude', 'gemini']) {
+  test(`text left in ${model}'s box is not sent with a question, and comes back`, async () => {
+    const { b, chat, page } = await start({ draft: 'my half written note' }, model);
+    try {
+      await ask(page, 'one');
+      assert.equal((await asked(page)).failed, false);
+      assert.deepEqual(chat.got, ['one']);
+      const frame = page.frames().find(f => /chatgpt|claude\.ai|gemini/.test(f.url()));
+      const box = () => frame.evaluate(() => document.querySelector('[contenteditable]').textContent);
+      assert.equal(await box(), '');
+      await frame.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+      assert.equal(await box(), 'my half written note');
+      assert.deepEqual(b.errors, []);
+    } finally { await b.close(); }
+  });
+}
+
+test('a limit in another language, and an answer Yavar cannot read, are said soon and plainly', async () => {
+  const { b, chat, page } = await start({ mode: 'limit', limit: 'Du hast dein Limit für heute erreicht.' });
+  try {
+    let t = Date.now();
+    await ask(page, 'one');
+    const limit = await asked(page);
+    assert.match(limit.status, /Du hast dein Limit/);
+    assert.ok(Date.now() - t < 20000, `${Date.now() - t} ms`);
+    // The answer itself is about limits: still not taken for one
+    Object.assign(chat, { mode: 'changed', reply: 'The rate limit is set in config.js. '.repeat(20) });
+    t = Date.now();
+    await ask(page, 'two');
+    const unread = await asked(page);
+    assert.match(unread.status, /wrote something Yavar couldn't read/);
+    assert.ok(Date.now() - t < 20000, `${Date.now() - t} ms`);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('a question the panel closed on is asked again with one click', async () => {
+  const { b, chat, page } = await start({ think: 60000 });
+  try {
+    await page.evaluate(() => { window.__panel.askInThread({ title: 'Yavar', label: 'Why?', prompt: 'Why, in full?', attachments: [{ filename: 'a.md', content: 'x' }] }); });
+    for (let i = 0; i < 100 && !chat.got.length; i++) await new Promise(r => setTimeout(r, 100));
+    chat.think = 300;
+    await page.reload();
+    await page.waitForFunction(() => window.__panel?._threadRestored);
+    await page.click('.thread-note button');
+    await page.waitForFunction(() => /works like this/.test(document.querySelector('.answer-card .answer-body')?.textContent) && !window.__panel.threadBusy(), null, { timeout: 30000 });
+    assert.deepEqual(chat.got, ['Why, in full?', 'Why, in full?']);
+    assert.deepEqual(chat.files[1], ['a.md']);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.thread-q, .thread-note').length), 1);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('what a GitHub token fixes comes with a button to add one', async () => {
+  const { b, page } = await start({});
+  try {
+    const r = await page.evaluate(() => {
+      const p = window.__panel, u = document.getElementById('notification-undo');
+      p.openSettings = (x) => { window.__opened = x; };
+      p.showProblem('GitHub rate limit hit (60/hr without a token), add a free token in Settings → Data & access');
+      const out = [u.hidden, u.textContent];
+      u.click();
+      p.showProblem('something else');
+      return [...out, window.__opened, u.hidden];
+    });
+    assert.deepEqual(r, [false, 'Add token', 'data', true]);
+  } finally { await b.close(); }
+});

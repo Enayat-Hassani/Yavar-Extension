@@ -60,7 +60,7 @@ export class TabPart {
       read = res?.result;
     } catch (e) { /* a page Chrome keeps extensions out of */ }
     if (!read?.text) throw new Error('Could not read this page (try reloading the tab)');
-    return { text: read.text, title: read.title || from.title || 'page', url: read.url || from.url || '' };
+    return { text: read.text, title: read.title || from.title || 'page', url: read.url || from.url || '', share: read.share };
   }
 
   // The other pages open in this window, for + → Another open tab
@@ -115,8 +115,9 @@ export class TabPart {
           let text = lines.join('\n');
           if (!text) return { error: 'The transcript came back empty.' };
           text = '# ' + title + '\n\n' + text;
-          if (text.length > max) text = text.slice(0, max) + '\n… [truncated]';
-          return { text, title, url: location.href };
+          const share = text.length > max ? Math.max(1, Math.floor(max / text.length * 100)) : 100;
+          if (share < 100) text = text.slice(0, max) + '\n… [truncated]';
+          return { text, title, url: location.href, share };
         } catch (e) {
           return { error: 'Transcript extraction failed: ' + (e?.message || e) };
         }
@@ -126,7 +127,7 @@ export class TabPart {
 
     const r = res?.result;
     if (r?.error) throw new Error(r.error);
-    if (r?.text) return { text: r.text, title: r.title, url: r.url };
+    if (r?.text) return { text: r.text, title: r.title, url: r.url, share: r.share };
     throw new Error('Could not read this video (try reloading the tab)');
   }
 }

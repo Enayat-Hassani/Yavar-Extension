@@ -3,7 +3,7 @@
 // #N in the code", which is the same question asked by an issue.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
-import { fileList, textMatches, finderPrompt, foundFiles, answerPrompt, ISSUE_ASK } from '../utils/find.js';
+import { fileList, textMatches, finderPrompt, foundFiles, moreFiles, answerPrompt, ISSUE_ASK } from '../utils/find.js';
 import { searchFiles } from '../utils/search.js';
 import { clip } from '../utils/changes.js';
 
@@ -51,15 +51,35 @@ export class AskPart {
     this._readingContext = { label: repo, ts: Date.now() };
     return this.askInThread({
       title: title || repo, sub: '', label, items, project,
+      again: { project: { question, label, title, items, material }, repo: { source: tree.source || 'github', owner: tree.owner, repo: tree.repo, ref: tree.ref, name: repo } },
       prepare: async (status) => {
-        // Asked before in this chat: it knows the project and has files, and can ask for more
         const chat = this.claimChat();
         const known = `project:${repo}`;
-        if (chat.sent.has(known) && !this._handoff) return { prompt: answerPrompt({ repo, question: asked }), attachments: extra };
-        const brief = await this.untilStopped(this.projectBriefFor(project));
         // An issue's own words are what to look for, not "explain this issue"
         const lookFor = material ? clip(material.content, 3000) : question;
         const hits = await this.untilStopped(this.searchProject(tree, lookFor, status));
+        // The files chosen, read and packed as one attachment
+        const withFiles = async (paths, more) => {
+          let room = PACK_CHARS;
+          const files = (await this.untilStopped(this.fetchRepoFilesMany(paths))).filter(f => !f.error && (room -= f.content.length) >= 0);
+          if (paths.length && !files.length && !more) throw new Error("couldn't read the files it needs");
+          const sent = files.map(f => f.path);
+          const n = chat.packs = (chat.packs || 0) + (files.length ? 1 : 0);
+          const fname = files.length ? `${tree.repo}-files${n > 1 ? `-${n}` : ''}.md`.replace(/[^\w.-]+/g, '-') : '';
+          if (files.length) this.showFilesRead(sent);
+          return {
+            prompt: answerPrompt({ repo, question: asked, fname, paths: sent, more }),
+            attachments: [...(files.length ? [{ filename: fname, content: this.packFor(files) }] : []), ...extra],
+            paths: sent,
+            done: (lost) => { if (!lost) [known, ...sent.map(p => `file:${p}`)].forEach(k => chat.sent.add(k)); }
+          };
+        };
+        // Asked before in this chat: it knows the project, so what the search
+        // finds for this question goes along, without asking which files first
+        if (chat.sent.has(known) && !this._handoff) {
+          return withFiles(moreFiles(hits, [...tree.fileSet], lookFor, p => chat.files.has(p) || chat.sent.has(`file:${p}`)), true);
+        }
+        const brief = await this.untilStopped(this.projectBriefFor(project));
         status.say('Finding the files that answer this…');
         const list = fileList([...tree.fileSet], lookFor) + textMatches(hits) +
           (tree.truncated ? '\n\nThis list is not complete: the project has more files.' : '');
@@ -68,17 +88,7 @@ export class AskPart {
         const reply = await this.askInPanel(finderPrompt({ repo, brief, list, question: short ? `${question}\n\n${short}` : question }));
         const paths = foundFiles(reply, tree.fileSet, lookFor, hits.map(h => h.path));
         status.say(paths.length ? `Reading ${paths.map(p => p.split('/').pop()).join(', ')}…` : 'Asking…');
-        let room = PACK_CHARS;
-        const files = (await this.untilStopped(this.fetchRepoFilesMany(paths))).filter(f => !f.error && (room -= f.content.length) >= 0);
-        if (paths.length && !files.length) throw new Error("couldn't read the files it needs");
-        const fname = `${tree.repo}-files.md`.replace(/[^\w.-]+/g, '-');
-        if (files.length) this.showFilesRead(files.map(f => f.path));
-        return {
-          prompt: answerPrompt({ repo, question: asked, fname: files.length ? fname : '', paths: files.map(f => f.path) }),
-          attachments: [...(files.length ? [{ filename: fname, content: this.packFor(files) }] : []), ...extra],
-          paths: files.map(f => f.path),
-          done: () => chat.sent.add(known)
-        };
+        return withFiles(paths, false);
       }
     });
   }

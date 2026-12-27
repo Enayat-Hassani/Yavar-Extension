@@ -28,8 +28,10 @@ export class ResumePart {
     const turns = this.threadTurns().map(({ q, a, by }) => ({ q, a, by })).reverse()
       .filter(t => fits(t.q.length + t.a.length)).reverse();
     const items = this.composerItems.filter(it => fits(JSON.stringify(it).length));
+    // Too big to keep: the question alone, without a button that asks it again
+    const asking = this._asking && (fits(JSON.stringify(this._asking).length) ? this._asking : { label: this._asking.label });
     const thread = {
-      turns, items, asking: this._asking || '', draft: this.threadInput?.value || '',
+      turns, items, asking, draft: this.threadInput?.value || '',
       title: document.getElementById('thread-title')?.textContent || ''
     };
     const empty = !turns.length && !items.length && !thread.asking && !thread.draft.trim();
@@ -55,10 +57,22 @@ export class ResumePart {
     // The chat behind it is a new one: the next question carries the conversation
     this._handoff = this._turns.length > 0;
     if (saved.asking) {
-      this.addThreadQuestion(saved.asking);
+      const { label, again } = saved.asking;
+      const { items = [], typed = label } = again?.ask || again?.project || {};
+      this.addThreadQuestion(label, items, typed);
+      const asked = this.threadBody.lastElementChild;
       const note = document.createElement('div');
       note.className = 'thread-note';
-      note.textContent = 'The panel closed before this answer arrived. Edit the question to ask it again.';
+      note.textContent = 'The panel closed before this answer arrived.' + (again ? '' : ' Edit the question to ask it again.');
+      if (again) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'answer-chip';
+        btn.textContent = 'Ask again';
+        btn.addEventListener('click', () => this.askSaved(again, () => { asked.remove(); note.remove(); }));
+        note.append(btn);
+        note.classList.add('has-action');
+      }
       this.threadBody.appendChild(note);
     }
     this.composerItems = saved.items || [];
@@ -66,6 +80,25 @@ export class ResumePart {
     this.renderComposer();
     this.threadInput.dispatchEvent(new Event('input'));
     this.threadBody.lastElementChild?.scrollIntoView({ block: 'end' });
+  }
+
+  // Ask a question the panel closed on. `clear` takes the unanswered one away.
+  async askSaved({ ask, project, repo }, clear) {
+    if (this.threadBusy()) { this.showNotification('Wait for the current answer, or press ■ to stop it'); return; }
+    if (ask) { clear(); return this.askInThread(ask); }
+    try {
+      // A folder needs Chrome's permission again, within this click
+      if (repo.source === 'local') await (await folderById(repo.repo))?.requestPermission({ mode: 'read' });
+      if (!(await this.restoreSource(repo))) throw new Error(`open the ${repo.repo} folder again first`);
+    } catch (e) {
+      this.showProblem(`Could not ask again: ${e.message}`);
+      return;
+    }
+    this._askTree = this.repoTree;
+    this.composerTool = 'repo';
+    this.renderComposer();
+    clear();
+    return this.askProject(project);
   }
 
   // ----- What you're partway through reading -----

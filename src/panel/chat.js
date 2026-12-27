@@ -3,7 +3,7 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 import { loadApiConfig, buildRoute, askRoute, askWithBudget } from '../utils/llm.js';
-import { chatError, replyFailure } from '../utils/chatReply.js';
+import { chatError, replyFailure, lostNote } from '../utils/chatReply.js';
 
 // Characters sent to and read from one chat before Yavar goes on in a new
 // one: long chats get slow, forget their start, and hit free-plan limits
@@ -91,7 +91,7 @@ export class ChatPart {
       if (full) this.showNotification('This chat got long · Yavar goes on in a new one, with what it needs');
       if (topic.startsWith('thread:') && this.threadTurns().length) this._handoff = true;
     }
-    return (this._chatSession = { topic, asks: 0, chars: 0, sent: new Set(), files: new Set() });
+    return (this._chatSession = { topic, asks: 0, chars: 0, sent: new Set(), files: new Set(), lost: [] });
   }
 
   // A thing begun again (a change walk made afresh) gets a new chat too
@@ -183,7 +183,7 @@ export class ChatPart {
   // With timeoutMs, the request fails after that long *without progress*
   // (each ANSWER_PROGRESS restarts the clock, so long answers aren't cut off).
   // onPhase: 'sending' or 'thinking', said every few seconds until text comes.
-  chatRequest(action, { timeoutMs = 0, onProgress = null, onPhase = null } = {}) {
+  chatRequest(action, { timeoutMs = 0, onProgress = null, onPhase = null, payload = {} } = {}) {
     if (!this.aiFrame?.contentWindow) return Promise.reject(new Error('no AI chat loaded'));
     this._chatRequests = this._chatRequests || new Map();
     const id = `req_${action}_${crypto.randomUUID()}`;
@@ -197,7 +197,7 @@ export class ChatPart {
       };
       req.arm();
       this._chatRequests.set(id, req);
-      this.postToChat({ action, requestId: id });
+      this.postToChat({ ...payload, action, requestId: id });
     });
   }
 
@@ -220,7 +220,7 @@ export class ChatPart {
       return true;
     }
     const fail = replyFailure(data, this.getCurrentModel()?.name);
-    const plain = /^(CHAT_STATE|TEMP_CHAT_STARTED|IMAGE_READY)$/.test(data.action);
+    const plain = /^(CHAT_STATE|TEMP_CHAT_STARTED|IMAGE_READY|FILE_PASTED)$/.test(data.action);
     if (data.action !== 'ANSWER_SETTLED' && data.action !== 'ANSWER_CAPTURED' && !fail && !plain) return false;
     this._chatRequests.delete(data.requestId);
     clearTimeout(req.timer);
@@ -243,10 +243,14 @@ export class ChatPart {
   // as it's written, while the conversation carries on in the chat itself.
   // attachments: [{ filename, content, mime }] are uploaded first.
   // `topic`: the chat it belongs to (claimChat), the conversation by default.
-  async askInPanel(prompt, { attachments = [], onProgress = null, onModel = null, onPhase = null, via = null, topic = undefined } = {}) {
+  // onLost: told the names of files the chat doesn't seem to have taken (a
+  // notification says it otherwise); they are also in the session's `lost`
+  // until its next question.
+  async askInPanel(prompt, { attachments = [], onProgress = null, onModel = null, onPhase = null, onLost = null, via = null, topic = undefined } = {}) {
     if (this._panelAsk) throw new Error('still waiting for the previous answer');
     this._panelAsk = true;
     const session = this.claimChat(topic);
+    session.lost = [];
     const stop = this.armStop();
     try {
       let answer;
@@ -270,14 +274,21 @@ export class ChatPart {
         const reply = this.chatRequest('WATCH_FOR_ANSWER', {
           timeoutMs: 120000,
           onProgress: (text) => { sent = true; onProgress?.(text); },
-          onPhase: (p) => { if (p === 'thinking') sent = true; onPhase?.(p === 'thinking' ? 'Thinking…' : sending); }
+          onPhase: (p) => { if (p !== 'sending') sent = true; onPhase?.(p === 'thinking' ? 'Thinking…' : p === 'quiet' ? `Nothing from ${name} yet, still waiting…` : sending); }
         });
         reply.catch(() => {});   // stopped while the files are still going in
-        attachments.forEach(a => (a.image
-          ? this.forwardScreenshotToIframe(a.image)
-          : this.forwardAttachToIframe(a.filename, a.content, a.mime || 'text/markdown')));
+        const taken = attachments.map(a => (a.image
+          ? this.forwardScreenshotToIframe(a.image, true)
+          : this.forwardAttachToIframe(a.filename, a.content, a.mime || 'text/markdown', true)));
         try {
-          if (attachments.length) await this.untilStopped(new Promise(r => setTimeout(r, 1500 + attachments.length * 400)));
+          if (attachments.length) {
+            const [ok] = await this.untilStopped(Promise.all([Promise.all(taken), new Promise(r => setTimeout(r, 1500 + attachments.length * 400))]));
+            session.lost = attachments.filter((a, i) => ok[i] === false).map(a => a.filename || 'the picture');
+            if (session.lost.length) {
+              if (onLost) onLost(session.lost, name);
+              else this.showProblem(lostNote(session.lost, name));
+            }
+          }
           this.forwardToIframe({ prompt, autoSubmit: true });
           answer = await reply;
         } catch (e) {
@@ -439,7 +450,7 @@ export class ChatPart {
     let why = null;
     try {
       for (const a of attempts) {
-        if (a.again && ['limit', 'signin', 'closed'].includes(why?.kind)) continue;   // it would say the same again
+        if (a.again && ['limit', 'signin', 'closed', 'unreadable'].includes(why?.kind)) continue;   // it would say the same again
         if (a.elsewhere) {
           const to = attempts.filter(x => x.elsewhere).map(x => x.name);
           if (!(await this.maySendElsewhere(topic, chatName, to, live))) break;
@@ -534,12 +545,20 @@ export class ChatPart {
   }
 
   // Attach text as a file (paste-a-File, like screenshots) so large files don't overflow the input
-  forwardAttachToIframe(filename, content, mime = 'text/plain') {
+  forwardAttachToIframe(filename, content, mime = 'text/plain', check = false) {
+    if (check) return this.fileTaken('AUTO_ATTACH_FILE', { filename, content, mime });
     this.postToChat({ action: 'AUTO_ATTACH_FILE', filename, content, mime });
   }
 
-  forwardScreenshotToIframe(imageData) {
+  forwardScreenshotToIframe(imageData, check = false) {
+    if (check) return this.fileTaken('AUTO_PASTE_SCREENSHOT', { imageData });
     this.postToChat({ action: 'AUTO_PASTE_SCREENSHOT', imageData });
+  }
+
+  // Send a file and resolve with whether the chat shows it: false when it
+  // doesn't, null when there's no telling
+  async fileTaken(action, payload) {
+    try { return (await this.chatRequest(action, { timeoutMs: 16000, payload })).ok; } catch (e) { return null; }
   }
 
   // Receive answers posted back from the iframe (ai-bridge → window.parent).

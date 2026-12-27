@@ -625,6 +625,15 @@ export const LOCAL_SKIP_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', '
 // Files that may hold secrets: never list them from a local folder
 export function isSecretPath(path) {
   const name = path.split('/').pop().toLowerCase();
-  return /^\.env(\.(?!example|sample|template|dist)[\w.-]+)?$/.test(name) || /\.(pem|key|p12|pfx|keystore|jks)$/.test(name) ||
-    /^(id_rsa|id_ed25519|id_ecdsa|credentials|\.npmrc|\.pypirc|\.netrc)$/.test(name);
+  if (/\.(pem|key|p8|p12|pfx|ppk|der|jks|keystore|kdbx)$/.test(name) || /^id_(rsa|dsa|ecdsa|ed25519)$/.test(name)) return true;
+  // A template to copy (.env.example, secrets.sample.yml) holds no secret
+  if (/(^|[._-])(example|sample|template|dist)([._-]|$)/.test(name)) return false;
+  return /^\.env(rc|\.[\w.-]+)?$/.test(name) || /^[\w.-]+\.env$/.test(name) ||
+    /^\.(npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials)$/.test(name) ||
+    /\.(tfvars|tfstate)(\.(json|backup))?$/.test(name) ||
+    // Settings files that hold passwords, not code named after them (secrets.py)
+    /^(credentials|secrets?)$/.test(name) || /^([\w-]+[._-])?(credentials|secrets?)([._-][\w-]+)?\.(json|ya?ml|toml|ini|cfg|conf|properties|xml|csv|txt)$/.test(name) ||
+    /^client_secret.*\.json$/.test(name) || /(^|[._-])service[._-]?account.*\.json$/.test(name) ||
+    /^application(-[\w-]+)?\.(properties|ya?ml)$/.test(name) ||
+    /(^|\/)\.(aws|kube|docker)\/config(\.json)?$/i.test(path);
 }

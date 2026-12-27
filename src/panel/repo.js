@@ -26,6 +26,7 @@ import {
   LINE_NUMBER_NOTE,
   NEED_RULE
 } from '../utils/github.js';
+import { ignoreRules } from '../utils/git.js';
 import { isSearchable, untarText, MAX_PROJECT } from '../utils/search.js';
 
 // GitHub lists up to 100,000 files and folders in one call; a folder is read
@@ -513,7 +514,7 @@ export class RepoPart {
         const files = await this.pickFolderViaInput();
         if (!files) return false;
         this.localRoot = null;
-        tree = this.treeFromFileList(files);
+        tree = await this.treeFromFileList(files);
       }
     } catch (e) {
       if (e?.name === 'AbortError') return false; // picker cancelled
@@ -537,23 +538,37 @@ export class RepoPart {
     return true;
   }
 
-  // Walk a directory handle, skipping heavy/generated folders and secrets
+  // Walk a directory handle, skipping heavy/generated folders, secrets and
+  // what git ignores: private notes and logs are ignored for a reason, and
+  // what isn't in the tree is never searched or sent
   async scanDirectoryHandle(root, limit = MAX_LOCAL) {
     const items = [];
     const files = new Map();
     const sizeReads = [];
     let truncated = false;
-    const queue = [[root, '']];
+    const textOf = async (dir, ...path) => {
+      try {
+        for (const p of path.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+        return await (await (await dir.getFileHandle(path.at(-1))).getFile()).text();
+      } catch (e) { return ''; }
+    };
+    const exclude = [{ dir: '', text: await textOf(root, '.git', 'info', 'exclude') }];
+    const queue = [[root, '', exclude, ignoreRules(exclude)]];
     for (let q = 0; q < queue.length && !truncated; q++) {   // index, not shift(): O(1)
-      const [dir, prefix] = queue[q];
+      let [dir, prefix, sources, isIgnored] = queue[q];
+      const own = await textOf(dir, '.gitignore');
+      if (own) {
+        sources = [...sources, { dir: prefix.slice(0, -1), text: own }];
+        isIgnored = ignoreRules(sources);
+      }
       for await (const [name, handle] of dir.entries()) {
         if (items.length >= limit) { truncated = true; break; }
         const path = prefix + name;
         if (handle.kind === 'directory') {
-          if (LOCAL_SKIP_DIRS.has(name)) continue;
+          if (LOCAL_SKIP_DIRS.has(name) || isIgnored(path, true)) continue;
           items.push({ path, type: 'tree' });
-          queue.push([handle, path + '/']);
-        } else if (!isSecretPath(path)) {
+          queue.push([handle, path + '/', sources, isIgnored]);
+        } else if (!isSecretPath(path) && !isIgnored(path)) {
           const item = { path, type: 'blob', size: null };
           items.push(item);
           files.set(path, handle);
@@ -583,19 +598,31 @@ export class RepoPart {
     });
   }
 
-  treeFromFileList(fileList, limit = MAX_LOCAL) {
+  async treeFromFileList(fileList, limit = MAX_LOCAL) {
     const items = [];
     const files = new Map();
     const dirs = new Set();
     let name = '';
     let truncated = false;
+    const inFolder = (f) => (f.webkitRelativePath || f.name).split('/').slice(1).join('/');
+    const sources = [];
+    for (const f of fileList) {
+      const path = inFolder(f);
+      if (path === '.git/info/exclude') sources.unshift({ dir: '', text: await f.text() });
+      else if (/(^|\/)\.gitignore$/.test(path) && !path.split('/').some(d => LOCAL_SKIP_DIRS.has(d))) {
+        sources.push({ dir: path.slice(0, -'.gitignore'.length).replace(/\/$/, ''), text: await f.text() });
+      }
+    }
+    // A nested file's rules come after its parents', so they win
+    sources.sort((a, b) => a.dir.length - b.dir.length);
+    const isIgnored = ignoreRules(sources);
     for (const f of fileList) {
       const parts = (f.webkitRelativePath || f.name).split('/');
       name = name || parts[0];
       const rel = parts.slice(1);
       if (!rel.length || rel.slice(0, -1).some(d => LOCAL_SKIP_DIRS.has(d))) continue;
       const path = rel.join('/');
-      if (isSecretPath(path)) continue;
+      if (isSecretPath(path) || isIgnored(path)) continue;
       if (items.length >= limit) { truncated = true; break; }
       for (let i = 1; i < rel.length; i++) {
         const d = rel.slice(0, i).join('/');
@@ -607,8 +634,20 @@ export class RepoPart {
     return { name: name || 'folder', items, files, truncated };
   }
 
+  // A file git tracks though it ignores its name isn't in the tree, but
+  // Changes can open it: you clicked it
+  async fileOutsideTree(path) {
+    if (!this.localRoot || isSecretPath(path)) return null;
+    try {
+      let dir = this.localRoot;
+      const parts = path.split('/');
+      for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+      return await dir.getFileHandle(parts.at(-1));
+    } catch (e) { return null; }
+  }
+
   async readLocalFile(path, maxChars) {
-    const entry = this.localFiles?.get(path);
+    const entry = this.localFiles?.get(path) || await this.fileOutsideTree(path);
     if (!entry) throw new Error('file not found');
     let file;
     try {

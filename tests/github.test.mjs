@@ -126,8 +126,13 @@ import { isSecretPath } from '../src/utils/github.js';
 
 test('local packs have no owner prefix; secrets are recognised', () => {
   assert.match(buildPack({ owner: '', repo: 'my-app', files: [{ path: 'a.py', content: 'x' }] }), /^# my-app: 1 file/);
-  for (const p of ['.env', 'app/.env.local', 'certs/server.key', 'id_rsa', '.npmrc']) assert.ok(isSecretPath(p), p);
-  for (const p of ['env.py', 'src/keys.ts', 'README.md', '.env.example.md']) assert.ok(!isSecretPath(p), p);
+  for (const p of ['.env', 'app/.env.local', 'prod.env', '.envrc', 'certs/server.key', 'example.pem', 'id_rsa', 'id_dsa', '.npmrc', '.pgpass',
+    'credentials', 'credentials.json', 'config/secrets.yml', 'aws-credentials.csv', 'client_secret_12.json', 'my-service-account.json',
+    'terraform.tfvars', 'infra/terraform.tfstate.backup', 'src/main/resources/application-prod.properties', '.aws/config', '.docker/config.json']) {
+    assert.ok(isSecretPath(p), p);
+  }
+  for (const p of ['env.py', 'src/keys.ts', 'README.md', '.env.example', '.env.example.md', 'secrets.sample.yml', 'secrets.py', 'src/credentials.ts',
+    'application.js', '.eslintrc.json', 'config/index.js', 'package.json']) assert.ok(!isSecretPath(p), p);
 });
 
 import { blobUrl, parseFileRef, fencedFile, CITE_RULE } from '../src/utils/github.js';

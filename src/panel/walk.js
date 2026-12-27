@@ -127,8 +127,31 @@ export class WalkPart {
   }
 
   // Carry on with a saved walk that covers these lines, or ask for a new one
+  // One walk is made at a time. Opening another file or change means you want
+  // that one now: the walk being made is stopped. False when something opened
+  // later than this has taken its turn.
+  async leavePendingWalk() {
+    if (!this._walkPending) return true;
+    const turn = this._walkTurn = {};
+    const w = this.walk;
+    const name = w?.change?.label || w?.path?.split('/').pop() || 'the last file';
+    while (this._walkPending) {   // its question may only be on its way
+      this._askStop?.press();
+      this._apiAbort?.abort();
+      this.postToChat({ action: 'STOP_WATCH' });
+      this.cancelChatRequests('stopped', 'stopped');
+      await new Promise(r => setTimeout(r, 50));
+    }
+    if (this._walkTurn !== turn) return false;
+    this.showNotification(`Stopped working on ${name}. Open it again when you want it`);
+    return true;
+  }
+
   async startWalk(path, lines = null) {
     if (!this.repoTree) return;
+    // Already being made: shown
+    if (this._walkPending && !lines && this.walk?.path === path) { this.walkPanel.classList.remove('hidden'); return; }
+    if (!(await this.leavePendingWalk())) return;
     const key = this.walkKey(path);
     let saved = null;
     try { saved = key ? (await chrome.storage.local.get(key))[key] : null; } catch (e) { /* none */ }
@@ -150,7 +173,7 @@ export class WalkPart {
 
   async createWalk(path, lines = null, startAt = null) {
     if (isDocPath(path)) return this.createDocWalk(path);
-    if (this._walkPending) return;
+    if (!(await this.leavePendingWalk())) return;
     const MAX_LINES = 400;
     // A file walked for the first time opens on its overview; one made again keeps its tab
     const prev = this.walk?.path === path && this.walk.blocks ? this.walk : null;
@@ -202,7 +225,7 @@ export class WalkPart {
   // explanation is the summary. Questions, Quiz me and Finish file work as
   // they do for code.
   async createDocWalk(path) {
-    if (this._walkPending) return;
+    if (!(await this.leavePendingWalk())) return;
     this._walkPending = true;
     this._walkRaw = '';
     this.walk = { path, doc: true, pending: true };
@@ -240,6 +263,8 @@ export class WalkPart {
     // from its diff, so the same changes reopen their walk
     const change = gh.local ? gh : { owner, repo, kind: gh.kind, sha: gh.sha, number: gh.number, base: gh.base, head: gh.head,
       title, label: of.label, ref: of.ref, key: `walk:${owner}/${repo}:@${of.id}` };
+    if (this._walkPending && this.walk?.key === change.key) { this.walkPanel.classList.remove('hidden'); return; }
+    if (!(await this.leavePendingWalk())) return;
     let saved = null;
     try { saved = (await chrome.storage.local.get(change.key))[change.key]; } catch (e) { /* none */ }
     // A pull request or a branch gains commits: its diff is fetched again and compared
@@ -272,7 +297,7 @@ export class WalkPart {
   // `before`: an earlier walk of the same changes, whose notes carry over to
   // the parts whose diff is the same
   async createChangeWalk(change, before = null) {
-    if (this._walkPending) return;
+    if (!(await this.leavePendingWalk())) return;
     const { owner, repo, key } = change;
     const of = change.local ? null : changeOf(change);
     this._walkPending = true;
@@ -416,6 +441,7 @@ export class WalkPart {
       this.showNotification('That walk is no longer saved; start it again from the file or the change');
       return false;
     }
+    if (!(await this.leavePendingWalk())) return true;
     const c = saved.change;
     if (repo && (!c || c.local)) {
       try {
@@ -1159,9 +1185,10 @@ export class WalkPart {
         };
         let text = await this.showAnswerIn(notesEl, label, up ? `${prompt}\n\n${up.note}` : prompt,
           { via: 'chat', inline: true, topic, attachments: up ? [...attachments, up.attachment] : attachments, show });
+        if (chat.lost.includes(up?.attachment.filename)) up.paths.forEach(p => chat.files.delete(p));
         if (text) {
           if (files) chat.sent.add('file-list');
-          if (attachments.length) chat.sent.add('diff');
+          if (attachments.length && !chat.lost.includes(w.fname)) chat.sent.add('diff');
         }
         text = await this.answerWithFiles(notesEl, label, text, project, chat, show);
         this.markLineRefs(notesEl);
@@ -1171,6 +1198,7 @@ export class WalkPart {
         const up = await this.walkContextFiles(notesEl, w, b, project, chat);
         let text = await this.showAnswerIn(notesEl, label, up ? `${prompt}\n\n${up.note}` : prompt,
           { via: 'chat', inline: true, topic, attachments: up ? [up.attachment] : [] });
+        if (chat.lost.includes(up?.attachment.filename)) up.paths.forEach(p => chat.files.delete(p));
         if (text && files) chat.sent.add('file-list');
         text = await this.answerWithFiles(notesEl, label, text, project, chat);
         this.markLineRefs(notesEl);

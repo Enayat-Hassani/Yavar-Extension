@@ -4,6 +4,7 @@
 
 import { renderMarkdown } from '../utils/markdown.js';
 import { transcriptMarkdown, turnsToMessages, HANDOFF_NOTE } from '../utils/conversation.js';
+import { lostNote } from '../utils/chatReply.js';
 import { loadApiConfig, buildRoute, askRoute } from '../utils/llm.js';
 
 export class AnswersPart {
@@ -126,6 +127,10 @@ export class AnswersPart {
         status('');
         foot.hidden = false;
       },
+      // Something to know before relying on the answer
+      warn: (text) => {
+        body.insertAdjacentHTML('beforebegin', `<p class="answer-warn" role="status">${this.escapeHtml(text)}.</p>`);
+      },
       // Answered through the API: which model is writing it
       setModel: (label) => { card.querySelector('.answer-title').textContent = label; },
       // kind: see chatError. Stopping isn't a failure, and what was written stays.
@@ -143,9 +148,11 @@ export class AnswersPart {
         foot.querySelectorAll('[data-ans]').forEach(b => { if (!keep.includes(b.dataset.ans)) b.remove(); });
         const chat = foot.querySelector('[data-ans="chat"]');
         if (chat) { chat.textContent = `Show ${chatName}`; chat.title = 'See what the chat shows, or sign in there'; }
-        if (elsewhere && ['limit', 'closed', 'silent', 'site'].includes(kind)) {
+        if (elsewhere && ['limit', 'closed', 'silent', 'unreadable', 'site'].includes(kind)) {
           foot.insertAdjacentHTML('beforeend', `<button type="button" class="answer-chip" data-ans="elsewhere" title="Ask the same question there; it gets this conversation too">Ask ${this.escapeHtml(elsewhere.name)} instead</button>`);
         }
+        // An error that Settings can fix gets a way there, as in utils/states.js
+        if (/GitHub token|free token/.test(msg)) foot.insertAdjacentHTML('beforeend', '<button type="button" class="answer-chip" data-settings="data">Add a GitHub token</button>');
         foot.hidden = !foot.children.length;
       }
     };
@@ -194,14 +201,17 @@ export class AnswersPart {
       askPrompt = `${HANDOFF_NOTE}\n\n${prompt}`;
       askAttachments = [...attachments, { filename: 'conversation-so-far.md', content: transcriptMarkdown(prior), mime: 'text/markdown' }];
     }
+    if (opts.note) card.warn(opts.note);
     card.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     try {
       // Bring the answer's top into view once it starts arriving
       let shown = false;
+      let lost = [];
       const text = await this.askInPanel(askPrompt, {
         attachments: askAttachments, via, topic,
         onModel: (label) => card.setModel(label),
         onPhase: (text) => card.phase(text),
+        onLost: (names, chat) => { lost = names; card.warn(lostNote(names, chat)); },
         onProgress: (t) => {
           card.update(show(t));
           if (!shown && t) { shown = true; card.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
@@ -210,7 +220,7 @@ export class AnswersPart {
       card.done(show(text, true));
       onDone?.(text);
       if (inThread) {
-        if (handoff && !opts.handoff) this._handoff = false;   // the new model has it now
+        if (handoff && !opts.handoff && !lost.includes('conversation-so-far.md')) this._handoff = false;   // the new model has it now
         this._turns = [...this.threadTurns(), { q: saveAs?.prompt || title, a: text, by: card.el.querySelector('.answer-title').textContent, el: card.el }];
         this.keepThread();
       }

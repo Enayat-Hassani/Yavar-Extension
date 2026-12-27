@@ -126,6 +126,14 @@ test('ignore rules: globs, folders, anchoring, nesting and negation', () => {
   ]);
 });
 
+test('ignore rules: classes, escapes, and nothing back out of an ignored folder', () => {
+  const ignored = ignoreRules([{ dir: '', text: '*.py[cod]\ntmp[!0-9]\n\\#notes\nlogs/\n!logs/keep.txt\nout/*\n!out/keep.txt\n[\n' }]);
+  for (const p of ['a.pyc', 'x/b.pyo', 'tmpa', '#notes', 'logs/keep.txt', 'logs/a/b.txt', 'out/a.txt']) assert.equal(ignored(p), true, p);
+  // (a file named logs is not the folder)
+  for (const p of ['a.py', 'tmp1', 'notes', 'out/keep.txt', 'logs']) assert.equal(ignored(p), false, p);
+  assert.equal(ignored('logs', true), true);
+});
+
 test('lineEdits finds the shortest edit', () => {
   assert.deepEqual(lineEdits(['a', 'b', 'c'], ['a', 'x', 'c', 'd']), [' ', '-', '+', ' ', '+']);
   assert.deepEqual(lineEdits([], ['a']), ['+']);

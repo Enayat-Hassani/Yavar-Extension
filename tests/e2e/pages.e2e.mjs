@@ -73,3 +73,39 @@ test('pages from other open tabs join one message, and one tap compares them', a
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });
+
+test('a page too long to send whole says so: when added, on the answer, and to the AI', async () => {
+  const b = await launch();
+  try {
+    await b.ctx.route('https://pages.example/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<title>Long</title><main><p>${'word '.repeat(24000)}</p></main>` }));
+    await (await b.ctx.newPage()).goto('https://pages.example/long');
+    const panel = await b.open('sidepanel.html');
+    const r = await panel.evaluate(async () => {
+      const p = window.__panel, asks = [];
+      const [tab] = await chrome.tabs.query({ url: 'https://pages.example/long' });
+      p.getActiveTabs = async () => [tab];
+      p.askInPanel = async (prompt) => { asks.push(prompt); return 'ok'; };
+      const warn = () => [...document.querySelectorAll('.answer-card')].pop()?.querySelector('.answer-warn')?.textContent || '';
+      await p.attachActivePage();
+      const added = [p.composerItems[0].label, p.notificationText.textContent];
+      p.threadInput.value = 'why?';
+      p.sendComposer();
+      for (let i = 0; i < 50 && p.threadBusy(); i++) await new Promise(r => setTimeout(r, 50));
+      return { added, asks, warn: warn() };
+    });
+    assert.deepEqual(r.added, ['First 49% of Long', 'This page is long: the first 49% is added']);
+    assert.match(r.asks[0], /the first 49% of the web page "Long"/);
+    assert.match(r.warn, /Only the first 49% of "Long" was read/);
+    const s = await panel.evaluate(async () => {
+      const p = window.__panel;
+      let prompt = '';
+      p.askInPanel = async (t) => { prompt = t; return 'ok'; };
+      await p.summarizeActivePage();
+      for (let i = 0; i < 50 && p.threadBusy(); i++) await new Promise(r => setTimeout(r, 50));
+      return { prompt, warn: [...document.querySelectorAll('.answer-warn')].pop()?.textContent };
+    });
+    assert.match(s.prompt, /is the first 49% of the web page/);
+    assert.match(s.warn, /Only the first 49% of "Long" was read/);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});

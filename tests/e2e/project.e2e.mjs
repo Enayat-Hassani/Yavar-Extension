@@ -72,3 +72,47 @@ test('an overview that arrives after another project was opened stays with its o
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });
+
+test("a folder's git-ignored files stay out, and one git follows all the same opens from Changes", async () => {
+  const dir = makeRepo({ '.gitignore': 'generated/\n*.log\n', 'src/app.js': 'export const pay = 1;\n' },
+    { 'generated/client.js': 'paymentToken\n', 'debug.log': 'paymentToken\n' });
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');
+    await openFolder(page, 'app', filesOf(dir));
+    const r = await page.evaluate(async () => {
+      const p = window.__panel;
+      const { searchFiles } = await import('/src/utils/search.js');
+      return { tree: [...p.repoTree.fileSet].sort(), hits: searchFiles(await p.projectText(), 'where is paymentToken').map(h => h.path),
+        followed: !!await p.fileOutsideTree('generated/client.js'), secret: !!await p.fileOutsideTree('.npmrc') };
+    });
+    assert.deepEqual(r, { tree: ['.gitignore', 'src/app.js'], hits: [], followed: true, secret: false });
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('opening another file while a walk is being made stops that one and walks the new file', async () => {
+  const dir = makeRepo({ 'src/app.js': 'export const a = 1;\n', 'src/b.js': 'export const b = 2;\n' }, {});
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');
+    await openFolder(page, 'app', filesOf(dir));
+    const r = await page.evaluate(async () => {
+      const p = window.__panel, asked = [];
+      p.showReaderTab = async () => {};
+      p.askInPanel = async (prompt) => {
+        const first = /src\/app\.js/.test(prompt);
+        asked.push(first ? 'app' : 'b');
+        p.armStop();
+        if (first) return p.untilStopped(new Promise(() => {}));
+        return '{"summary":"S","blocks":[{"start":1,"end":1,"title":"T","explain":"E"}]}';
+      };
+      p.startWalk('src/app.js');
+      await new Promise(r => setTimeout(r, 400));
+      await p.startWalk('src/b.js');
+      return { asked: [...new Set(asked)], path: p.walk.path, blocks: p.walk.blocks?.length, title: p.walkPanel.textContent.includes('b.js'), note: p.notificationText.textContent, pending: p._walkPending };
+    });
+    assert.deepEqual(r, { asked: ['app', 'b'], path: 'src/b.js', blocks: 1, title: true, note: 'Stopped working on app.js. Open it again when you want it', pending: false });
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});

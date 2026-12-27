@@ -108,13 +108,15 @@
     return size(main) >= 200 ? main : document.body;
   }
 
-  // { text, title, url } of this page, with its title on the first line
+  // { text, title, url, share } of this page, with its title on the first
+  // line. `share`: the percent of it read, 100 unless it is over maxChars.
   function readPage(maxChars = 40000, { plain = false } = {}) {
     const root = contentRoot();
     let text = root ? toMarkdown(root, { plain }) : '';
     if (document.title) text = `# ${document.title}\n\n${text}`;
-    if (text.length > maxChars) text = text.slice(0, maxChars) + '\n… [truncated]';
-    return { text, title: document.title, url: location.href };
+    const share = text.length > maxChars ? Math.max(1, Math.floor(maxChars / text.length * 100)) : 100;
+    if (share < 100) text = text.slice(0, maxChars) + '\n… [truncated]';
+    return { text, title: document.title, url: location.href, share };
   }
 
   globalThis.YavarPageCore = { readPage, toMarkdown };
