@@ -27,7 +27,7 @@
       content: '.markdown, .prose, [data-assistant-markdown], [data-markdown-text-style="assistant-message"]'
     },
     claude: {
-      message: 'div.font-claude-message, [data-testid="assistant-message"]',
+      message: 'div.font-claude-message, div.font-claude-response, [data-testid="assistant-message"]',
       content: null
     },
     gemini: {
@@ -37,7 +37,9 @@
   };
 
   // Present while a response is still streaming (used to warn about partial captures)
-  const STOP_SELECTORS = 'button[data-testid="stop-button"], button[aria-label*="Stop generating" i], button[aria-label*="Stop response" i], button[aria-label="Stop"]';
+  const STOP_SELECTORS = 'button[data-testid="stop-button"], button[aria-label*="Stop generating" i], button[aria-label*="Stop response" i], button[aria-label="Stop"], ' +
+    // The same in any language: Gemini's send button turned to stop, Claude's answer still arriving
+    'button.send-button.stop, [data-is-streaming="true"]';
 
   // Only the Yavar side panel may drive this bridge. The chat sites can be
   // framed by other pages too, and without this check any website could send
@@ -88,44 +90,111 @@
   // upload keeps the send button disabled); the answer watch doesn't count
   // that time as "no reply"
   let submitting = false;
+  let halted = false;   // Stop was pressed: a message still going in isn't sent
+  let delivered = false;   // the message left the box after send was pressed
+  let lastPrompt = '';
+  let emptied = null;   // a watched ask's message box, once what was left in it is out
+  let draft = '';       // that text, put back when you come to the chat
 
   function stopAnswerWatch() {
     if (watchInterval) { clearInterval(watchInterval); watchInterval = null; }
     if (watchSafetyTimer) { clearTimeout(watchSafetyTimer); watchSafetyTimer = null; }
     watchRequestId = null;
+    emptied = null;
+  }
+
+  // End the watch with a reason the panel can explain
+  function failWatch(action, extra = {}) {
+    const requestId = watchRequestId;
+    if (!requestId) return;
+    stopAnswerWatch();
+    postToYavar({ action, requestId, ...extra });
+  }
+
+  // Stop: the site's own answer too, or the next question would wait for it
+  function haltAnswer() {
+    halted = true;
+    if (watchRequestId && !submitting) [...document.querySelectorAll(STOP_SELECTORS)].find(el => el.matches('button'))?.click();
+    stopAnswerWatch();
+  }
+
+  // What the site itself says went wrong: a usage limit, or an error like
+  // "Something went wrong (1060)". Phrases inside your own messages and in
+  // answers (code being explained, say) don't count. Read sparingly:
+  // innerText lays out the page.
+  const LIMIT_RE = /(you['’]ve (hit|reached|exceeded)|you (hit|reached)|you are out of)[^\n]{0,60}(limit|messages|usage)[^\n]{0,60}|(message|usage|rate|daily) limit (reached|exceeded)[^\n]{0,60}|too many requests[^\n]{0,60}/gi;
+  const ERROR_RE = /something went wrong[^\n]{0,80}/gi;
+  function siteSays(re) {
+    const platform = detectPlatform();
+    const within = [USER_SELECTORS[platform], RESPONSE_SELECTORS[platform]?.message].filter(Boolean).join(',');
+    const found = (document.body?.innerText || '').match(re) || [];
+    if (!found.length || !within) return found;
+    for (const el of document.querySelectorAll(within)) {
+      for (const own of (el.innerText || '').match(re) || []) {
+        const i = found.indexOf(own);
+        if (i >= 0) found.splice(i, 1);
+      }
+    }
+    return found;
+  }
+
+  // A limit in the site's own language. Only lines that appeared after the
+  // message was sent are looked at, outside what was said, menus (a chat's
+  // title can say "limit") and the message box.
+  const LIMIT_WORD = /(^|[^\p{L}])(limit|limite|límite|limiet|kvot|quota|kontingent)|лимит|ліміт|محدودیت|حد مجاز|الحد |上限|限制|额度|額度|制限|한도|제한|सीमा/iu;
+  const linesOf = (el) => (el?.innerText || '').split('\n').map(l => l.trim()).filter(Boolean);
+  function siteLines() {
+    const platform = detectPlatform();
+    const said = [USER_SELECTORS[platform], RESPONSE_SELECTORS[platform]?.message, 'nav', 'aside', 'a', '[contenteditable="true"]'].filter(Boolean).join(',');
+    const skip = new Set([...document.querySelectorAll(said)].flatMap(linesOf));
+    return linesOf(document.body).filter(l => !skip.has(l) && !lastPrompt.includes(l));
+  }
+
+  // The message shows on the page and something came after it, though not in
+  // the markup Yavar knows: the text after it, or ''
+  function textAfterMine(before) {
+    const head = lastPrompt.trim().split('\n')[0].slice(0, 60).trim();
+    const lines = linesOf(document.body);
+    const at = head ? lines.findLastIndex(l => l.includes(head)) : -1;
+    return at < 0 ? '' : lines.slice(at + 1).filter(l => !lastPrompt.includes(l) && !before.has(l)).join('\n');
   }
 
   function startAnswerWatch(requestId) {
     stopAnswerWatch();
+    halted = false;
+    delivered = false;
     const platform = detectPlatform();
     if (!platform) {
       try { postToYavar({ action: 'ANSWER_WATCH_FAILED', reason: 'unknown-platform', requestId }); } catch (e) {}
       return;
     }
     watchRequestId = requestId;
+    emptied = emptyBox(SELECTORS[platform]);
+    emptied.catch(() => {});   // no message box: whoever uses it says so
 
     const sel = RESPONSE_SELECTORS[platform];
+    const countUser = () => (USER_SELECTORS[platform] ? document.querySelectorAll(USER_SELECTORS[platform]).length : 0);
+    const userBefore = countUser();
     const baselineCount = document.querySelectorAll(sel.message).length;
     const preArm = extractLastAnswer();
     const preArmText = preArm.ok ? preArm.text : '';
 
     const TICK = 600;
     const STABLE_TICKS = 3;      // ~1.8s of unchanged text after generation stops
-    const STALL_MS = 22000;      // no generation + no new answer → the submit likely failed
+    const UNSURE_TICKS = 6;      // ~3.6s when no stop button was ever seen: a pause may not be the end
+    const STALL_MS = 22000;      // your message didn't show up and nothing is being written
+    const UNREAD_MS = 10000;     // the site is done, or wrote something, and Yavar finds no answer
+    const QUIET_MS = 20000;      // sent, and no sign of an answer yet: say so
     const IDLE_TIMEOUT_MS = 90000; // give up only after this long with no activity
 
-    // The site's own failure message ("Something went wrong (1060)"), new
-    // since the watch started. The phrase inside the user's own messages
-    // (code being explained, say) doesn't count. Read sparingly: innerText
-    // lays out the page.
-    const ERROR_RE = /something went wrong[^\n]{0,80}/gi;
-    const siteErrors = () => {
-      const found = (document.body?.innerText || '').match(ERROR_RE) || [];
-      const userSel = USER_SELECTORS[platform];
-      const own = userSel ? [...document.querySelectorAll(userSel)].flatMap(el => (el.innerText || '').match(ERROR_RE) || []) : [];
-      return found.slice(own.length);   // the site's messages come after the question they answer
+    const errorsBefore = siteSays(ERROR_RE).length;
+    const limitsBefore = siteSays(LIMIT_RE).length;
+    const linesBefore = new Set(siteLines());
+    // A notice is short: an answer in a shape Yavar can't read may mention limits too
+    const newLimit = () => {
+      const fresh = siteLines().filter(l => !linesBefore.has(l));
+      return (fresh.join('').length <= 400 && fresh.find(l => l.length >= 15 && LIMIT_WORD.test(l))) || '';
     };
-    const errorsBefore = siteErrors().length;
 
     let sawGenerating = false;
     let lastText = '';
@@ -133,6 +202,11 @@
     let stableTicks = 0;
     let elapsed = 0;
     let lastActivity = Date.now();
+    let endedAt = 0;      // when the site stopped writing, with no answer found
+    let deliveredAt = 0;
+    let limitSeen = '';   // must still be there at the next look
+    let after = '';
+    let afterAt = 0;
 
     // Stream the answer so far to the panel (only when it changed)
     const progress = (text) => {
@@ -149,21 +223,32 @@
         postToYavar({
           action: 'ANSWER_SETTLED', text, platform, url: window.location.href, requestId: rid
         });
-        console.log('[Yavar Bridge] ANSWER_SETTLED sent to parent');
       } catch (e) {
         console.warn('[Yavar Bridge] Failed to post settled answer:', e);
       }
     };
 
-    const emit = (action) => {
-      const rid = requestId;
-      stopAnswerWatch();
-      try { postToYavar({ action, requestId: rid }); } catch (e) {}
+    // No answer came: the site's own words say why better than "no reply"
+    const giveUp = (action) => {
+      const limit = siteSays(LIMIT_RE).pop() || newLimit();
+      if (limit) failWatch('ANSWER_WATCH_LIMIT', { message: limit.trim() });
+      else failWatch(action);
+    };
+
+    // What's going on, every few seconds: the panel shows it, and knows a
+    // long think or upload from a dead page
+    let lastPhase = '';
+    let phaseAt = 0;
+    const phase = (name) => {
+      if (name === lastPhase && Date.now() - phaseAt < 5000) return;
+      lastPhase = name;
+      phaseAt = Date.now();
+      postToYavar({ action: 'ANSWER_PHASE', phase: name, requestId });
     };
 
     watchInterval = setInterval(() => {
       if (watchRequestId !== requestId) return;
-      if (submitting) { elapsed = 0; lastActivity = Date.now(); return; }
+      if (submitting) { elapsed = 0; lastActivity = Date.now(); phase('sending'); return; }
       elapsed += TICK;
 
       const generating = !!document.querySelector(STOP_SELECTORS);
@@ -176,35 +261,55 @@
       if (generating) {
         sawGenerating = true;
         lastActivity = Date.now();
+        endedAt = 0;
+        phase('thinking');
         stableTicks = 0;
         return;
       }
 
       if (cur.ok && cur.text && isNewAnswer) {
         if (cur.text === lastText) {
-          if (++stableTicks >= STABLE_TICKS) settle(cur.text);
+          if (++stableTicks >= (sawGenerating ? STABLE_TICKS : UNSURE_TICKS)) settle(cur.text);
         } else {
           lastText = cur.text;
           stableTicks = 0;
         }
-      } else if (!generating && elapsed % 3000 < TICK && siteErrors().length > errorsBefore) {
-        const rid = requestId;
-        const message = siteErrors().pop().trim();
-        stopAnswerWatch();
-        try { postToYavar({ action: 'ANSWER_WATCH_ERROR', message, requestId: rid }); } catch (e) {}
-      } else if (!sawGenerating && elapsed >= STALL_MS) {
-        // Never saw generation and no new answer appeared — the message probably
-        // never sent. Say so rather than hang.
-        console.warn('[Yavar Bridge] Watch stalled — no reply detected');
-        emit('ANSWER_WATCH_STALLED');
+        return;
       }
+
+      const sent = countUser() > userBefore;
+      if (delivered && !deliveredAt) deliveredAt = Date.now();
+      if (sent || delivered) phase(deliveredAt && !sawGenerating && Date.now() - deliveredAt > QUIET_MS ? 'quiet' : 'thinking');
+      if (elapsed % 3000 < TICK) {
+        const limits = siteSays(LIMIT_RE);
+        if (limits.length > limitsBefore) return failWatch('ANSWER_WATCH_LIMIT', { message: limits.pop().trim() });
+        const errors = siteSays(ERROR_RE);
+        if (errors.length > errorsBefore) return failWatch('ANSWER_WATCH_ERROR', { message: errors.pop().trim() });
+        const limit = delivered ? newLimit() : '';
+        if (limit && limit === limitSeen) return failWatch('ANSWER_WATCH_LIMIT', { message: limit });
+        limitSeen = limit;
+      }
+      // The site wrote and stopped, and there is no answer where Yavar looks:
+      // it is on the page, in a shape Yavar can't read
+      if (sawGenerating) {
+        endedAt = endedAt || Date.now();
+        if (Date.now() - endedAt >= UNREAD_MS) return giveUp('ANSWER_WATCH_UNREADABLE');
+      } else if (deliveredAt && !sent) {
+        const now = textAfterMine(linesBefore);
+        if (now !== after) { after = now; afterAt = Date.now(); }
+        else if (after && Date.now() - Math.max(afterAt, deliveredAt) >= UNREAD_MS) return giveUp('ANSWER_WATCH_UNREADABLE');
+      }
+      // Your message shows, so it was sent: a model may think for a while
+      // behind a stop button Yavar doesn't recognise (another language, a new
+      // layout). Without either, it probably never went.
+      if (!sawGenerating && !sent && elapsed >= STALL_MS) giveUp('ANSWER_WATCH_STALLED');
     }, TICK);
 
     // Time out only after a long stretch with no generation and no new text
     const checkIdle = () => {
       if (watchRequestId !== requestId) return;
       const idle = Date.now() - lastActivity;
-      if (idle >= IDLE_TIMEOUT_MS) emit('ANSWER_WATCH_TIMEOUT');
+      if (idle >= IDLE_TIMEOUT_MS) giveUp('ANSWER_WATCH_TIMEOUT');
       else watchSafetyTimer = setTimeout(checkIdle, IDLE_TIMEOUT_MS - idle);
     };
     watchSafetyTimer = setTimeout(checkIdle, IDLE_TIMEOUT_MS);
@@ -240,7 +345,6 @@
       ).set;
       nativeInputValueSetter.call(inputEl, text);
       inputEl.dispatchEvent(new Event('input', { bubbles: true }));
-      console.log('[Yavar Bridge] Text set via native value setter');
     } else if (inputEl.contentEditable === 'true') {
       // For contenteditable elements (ChatGPT, Claude, Gemini use these)
       inputEl.focus();
@@ -248,7 +352,6 @@
       // Try execCommand first — most reliable for contenteditable
       const success = document.execCommand('insertText', false, text);
       if (success) {
-        console.log('[Yavar Bridge] Text inserted via execCommand');
         return;
       }
 
@@ -260,8 +363,42 @@
       });
       pasteEvent.clipboardData.items.add(text, 'text/plain');
       inputEl.dispatchEvent(pasteEvent);
-      console.log('[Yavar Bridge] Text inserted via paste event');
     }
+  }
+
+  const boxText = (el) => (el?.value !== undefined ? el.value : el?.innerText || '').trim();
+
+  // Text already in the box (a half-written message of yours) would go out in
+  // front of Yavar's question: it is taken out, and put back when you are in the
+  // chat again (typing there takes the focus, so not while you're elsewhere)
+  async function emptyBox(selectors) {
+    const el = await waitForElement(selectors.input, 10000);
+    const left = boxText(el);
+    if (!left) return;
+    if (left !== lastPrompt.trim()) draft = left;
+    el.focus();
+    if (el.value !== undefined) { insertTextIntoInput(el, ''); return; }
+    document.execCommand('selectAll');
+    document.execCommand('delete');
+    await new Promise(r => setTimeout(r, 60));   // the site's editor takes note
+  }
+
+  function putDraftBack() {
+    if (!draft || submitting || watchRequestId) return;
+    const text = draft;
+    const el = text && document.querySelector(SELECTORS[detectPlatform()]?.input);
+    if (!el || boxText(el)) return;
+    draft = '';
+    insertTextIntoInput(el, text);
+  }
+
+  document.addEventListener('pointerover', putDraftBack, { passive: true });
+  document.addEventListener('focusin', putDraftBack);
+
+  // The message box to type or paste in
+  async function messageBox(selectors) {
+    if (emptied) await emptied;
+    return waitForElement(selectors.input, 10000);
   }
 
   async function autoSubmit(prompt) {
@@ -271,33 +408,35 @@
       return;
     }
 
-    console.log('[Yavar Bridge] autoSubmit called on platform:', platform, 'prompt length:', prompt?.length);
 
     const selectors = SELECTORS[platform];
 
     try {
-      const inputEl = await waitForElement(selectors.input, 10000);
-      console.log('[Yavar Bridge] Input element found:', !!inputEl, 'tagName:', inputEl?.tagName);
-
+      submitting = true;
+      halted = false;
+      const inputEl = await messageBox(selectors);
+      if (halted) { submitting = false; return; }
       inputEl.focus();
+      lastPrompt = prompt;
       insertTextIntoInput(inputEl, prompt);
 
-      submitting = true;
       const sent = await submitWhenReady(selectors);
       submitting = false;
-      if (!sent) {
-        console.warn('[Yavar Bridge] The chat did not accept the message');
-        // Fail the answer watch now with the real reason, rather than "no reply" later
-        if (watchRequestId) {
-          const rid = watchRequestId;
-          stopAnswerWatch();
-          postToYavar({ action: 'ANSWER_WATCH_NOT_SENT', requestId: rid });
-        }
+      delivered = sent;
+      if (!sent && !halted) {
+        const limit = siteSays(LIMIT_RE).pop();
+        failWatch(limit ? 'ANSWER_WATCH_LIMIT' : 'ANSWER_WATCH_NOT_SENT', { message: limit?.trim() });
       }
     } catch (err) {
       submitting = false;
-      console.error('[Yavar Bridge] autoSubmit failed:', err);
+      console.warn('[Yavar Bridge] No message box:', err.message);
+      failWatch('ANSWER_WATCH_NO_INPUT', { signIn: asksToSignIn() });
     }
+  }
+
+  function asksToSignIn() {
+    return [...document.querySelectorAll('a, button')].some(el => el.offsetParent !== null &&
+      (/\/(auth\/)?(log-?in|sign-?in)\b|accounts\.google\.com/i.test(el.getAttribute('href') || '') || /^(log|sign) ?in\b/i.test((el.textContent || '').trim())));
   }
 
   // Press send once the chat allows it, and resolve true when the message
@@ -305,17 +444,16 @@
   // until the upload finishes, which can take far longer than a fixed wait.
   async function submitWhenReady(selectors) {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    const inputText = () => {
-      const el = document.querySelector(selectors.input);
-      return el ? (el.value !== undefined ? el.value : el.innerText || '').trim() : '';
-    };
+    const inputText = () => boxText(document.querySelector(selectors.input));
     const deadline = Date.now() + 90000;
     let presses = 0;
     await sleep(400);
-    while (Date.now() < deadline && presses < 6) {
+    while (Date.now() < deadline && presses < 6 && !halted) {
       if (presses > 0 && inputText() === '') return true;
       const btn = document.querySelector(selectors.button);
-      if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
+      if (btn?.matches(STOP_SELECTORS)) {
+        // An earlier answer is still being written: the button would stop it
+      } else if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
         btn.click();
         presses++;
       } else if (!btn) {
@@ -344,18 +482,15 @@
       return;
     }
 
-    console.log('[Yavar Bridge] handleAutoPasteOnly called on platform:', platform, 'prompt length:', prompt?.length);
 
     const selectors = SELECTORS[platform];
 
     (async () => {
       try {
         const inputEl = await waitForElement(selectors.input, 10000);
-        console.log('[Yavar Bridge] Input element found:', !!inputEl);
 
         inputEl.focus();
         insertTextIntoInput(inputEl, prompt);
-        console.log('[Yavar Bridge] Text pasted (no auto-submit)');
 
       } catch (err) {
         console.error('[Yavar Bridge] handleAutoPasteOnly failed:', err);
@@ -363,7 +498,45 @@
     })();
   }
 
-  function handleAutoPasteScreenshot(imageDataUrl) {
+  // Did the site take a pasted file? It then shows it: its name, a picture, or
+  // something new around the message box. The sites give no other sign, so
+  // the panel says "doesn't seem to have", not "didn't".
+  function fileSigns(name) {
+    const stem = name.replace(/\.\w+$/, '');
+    const platform = detectPlatform();
+    const input = document.querySelector(SELECTORS[platform].input);
+    const said = [USER_SELECTORS[platform], RESPONSE_SELECTORS[platform].message].join(',');
+    let around = input?.closest('form, fieldset');
+    if (!around) {
+      for (let el = input?.parentElement; el && el !== document.body && !el.querySelector(said); el = el.parentElement) {
+        around = el;
+        if (el.querySelector(SELECTORS[platform].button)) break;
+      }
+    }
+    const labels = [...document.querySelectorAll('[aria-label], [title], [alt]')]
+      .filter(el => ['aria-label', 'title', 'alt'].some(a => el.getAttribute(a)?.includes(stem))).length;
+    return {
+      named: (document.body.textContent || '').split(stem).length + labels,
+      images: document.querySelectorAll('img').length,
+      around: around ? around.querySelectorAll('*').length - (input?.querySelectorAll('*').length || 0) : 0
+    };
+  }
+
+  async function pasteFile(file, inputEl) {
+    const before = fileSigns(file.name);
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    inputEl.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+    const end = Date.now() + 5000;
+    while (Date.now() < end) {
+      await new Promise(r => setTimeout(r, 200));
+      const now = fileSigns(file.name);
+      if (now.named > before.named || now.around > before.around || (file.type.startsWith('image/') && now.images > before.images)) return true;
+    }
+    return false;
+  }
+
+  function handleAutoPasteScreenshot(imageDataUrl, requestId) {
     (async () => {
       const platform = detectPlatform();
       if (!platform) {
@@ -371,7 +544,6 @@
         return;
       }
 
-      console.log('[Yavar Bridge] handleAutoPasteScreenshot called on platform:', platform);
 
       const selectors = SELECTORS[platform];
 
@@ -381,27 +553,12 @@
         const blob = await response.blob();
         const file = new File([blob], 'screenshot_' + Date.now() + '.png', { type: 'image/png' });
 
-        console.log('[Yavar Bridge] Screenshot converted to blob, size:', blob.size);
 
         // Get the input element
-        const inputEl = await waitForElement(selectors.input, 10000);
-        console.log('[Yavar Bridge] Input element found:', !!inputEl);
+        const inputEl = await messageBox(selectors);
 
         inputEl.focus();
-
-        // Create a paste event with the image file
-        const pasteEvent = new ClipboardEvent('paste', {
-          bubbles: true,
-          cancelable: true,
-          clipboardData: new DataTransfer()
-        });
-
-        // Add the image file to clipboard data
-        pasteEvent.clipboardData.items.add(file);
-
-        // Dispatch the paste event
-        inputEl.dispatchEvent(pasteEvent);
-        console.log('[Yavar Bridge] Screenshot pasted via paste event');
+        const taken = pasteFile(file, inputEl);
 
         // Alternative method: Some platforms support direct file input
         // Try creating a file input change event as fallback
@@ -410,40 +567,36 @@
             const fileChangeEvent = new Event('change', { bubbles: true });
             // Some rich text editors listen for this
             inputEl.dispatchEvent(fileChangeEvent);
-            console.log('[Yavar Bridge] Dispatched change event as fallback');
           } catch (err) {
             console.warn('[Yavar Bridge] Fallback event failed:', err);
           }
         }, 200);
 
+        const ok = await taken;
+        if (requestId) postToYavar({ action: 'FILE_PASTED', requestId, ok });
       } catch (err) {
         console.error('[Yavar Bridge] handleAutoPasteScreenshot failed:', err);
+        if (requestId) postToYavar({ action: 'FILE_PASTED', requestId, ok: null });
       }
     })();
   }
 
   // Attach a text file (e.g. a big source file as .md) to the chat input.
   // Web UIs accept far larger content as an attachment than as pasted text.
-  function handleAttachFile(filename, content, mime) {
+  function handleAttachFile(filename, content, mime, requestId) {
     const platform = detectPlatform();
     if (!platform) { console.warn('[Yavar Bridge] Unknown platform, cannot attach'); return; }
     const selectors = SELECTORS[platform];
 
     (async () => {
       try {
-        const inputEl = await waitForElement(selectors.input, 10000);
+        const inputEl = await messageBox(selectors);
         inputEl.focus();
-
-        // Paste the file as an attachment (same mechanism as the screenshot attach)
-        const file = new File([content], filename, { type: mime || 'text/plain' });
-        const dt = new DataTransfer();
-        dt.items.add(file);
-        inputEl.dispatchEvent(new ClipboardEvent('paste', {
-          bubbles: true, cancelable: true, clipboardData: dt
-        }));
-        console.log('[Yavar Bridge] Attached file via paste:', filename, content.length, 'chars');
+        const ok = await pasteFile(new File([content], filename, { type: mime || 'text/plain' }), inputEl);
+        if (requestId) postToYavar({ action: 'FILE_PASTED', requestId, ok });
       } catch (err) {
         console.error('[Yavar Bridge] handleAttachFile failed:', err);
+        if (requestId) postToYavar({ action: 'FILE_PASTED', requestId, ok: null });
       }
     })();
   }
@@ -463,8 +616,8 @@
   let inChatEnabled = true;
 
   const UI_CSS = `
-    :host { all: initial; --fg:#1d1d1f; --muted:#6e6e73; --line:rgba(0,0,0,.12); --hover:rgba(0,113,227,.09); --accent:#0071e3; }
-    :host([dark]) { --fg:#f5f5f7; --muted:#a1a1a6; --line:rgba(255,255,255,.14); --hover:rgba(10,132,255,.18); --accent:#409cff; }
+    :host { all: initial; --fg:#15181e; --muted:#5a616e; --line:rgba(0,0,0,.12); --hover:rgba(11,108,240,.09); --accent:#0b6cf0; }
+    :host([dark]) { --fg:#eef0f4; --muted:#a0a7b4; --line:rgba(255,255,255,.14); --hover:rgba(61,149,255,.18); --accent:#6db2ff; }
     * { box-sizing: border-box; font: 500 12px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif; }
     .row { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:8px 0 2px; opacity:.72; transition:opacity .15s; }
     .row:hover, .row:focus-within { opacity:1; }
@@ -696,6 +849,45 @@
       !!document.querySelector('.temporary-chat-card');
   }
 
+  // ---- Generated pictures, for Claude Code's image jobs (panel/imagebridge.js) ----
+  // Best-effort like the selectors above; any new large picture is the fallback
+  const IMAGE_SELECTORS = {
+    chatgpt: 'img[alt*="generated image" i]',
+    gemini: 'generated-image img, single-image img'
+  };
+
+  // Wait for a picture that wasn't on the page when the watch began, once
+  // the reply has finished and the picture has stopped changing, then post it
+  async function watchForImage(requestId) {
+    const seen = new Set([...document.images].map(i => i.src));
+    const isNew = i => i.complete && i.src && !seen.has(i.src) && i.naturalWidth >= 256;
+    const end = Date.now() + 180000;
+    let last = null, since = 0;
+    while (Date.now() < end) {
+      await new Promise(r => setTimeout(r, 1500));
+      const hinted = [...document.querySelectorAll(IMAGE_SELECTORS[detectPlatform()] || ':not(*)')];
+      const big = [...document.images].filter(i => i.naturalWidth >= 512 && i.naturalHeight >= 512);
+      const img = [...hinted, ...big].filter(isNew).pop();
+      if (!img || document.querySelector(STOP_SELECTORS)) { last = null; continue; }
+      // ChatGPT sharpens the picture in steps; take it once it stays the same
+      if (img.src !== last) { last = img.src; since = Date.now(); continue; }
+      if (Date.now() - since < 4000) continue;
+      let dataUrl = null;
+      try {
+        const blob = await (await fetch(img.src, { credentials: 'include' })).blob();
+        dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      } catch (e) { /* another origin: the panel fetches src itself */ }
+      postToYavar({ action: 'IMAGE_READY', requestId, dataUrl, src: img.src });
+      return;
+    }
+    postToYavar({ action: 'IMAGE_FAILED', requestId });
+  }
+
   // Listen for postMessage from sidepanel
   window.addEventListener('message', (event) => {
     if (!isFromYavar(event)) return;
@@ -707,22 +899,18 @@
     }
 
     if (event.data?.action === 'AUTO_SUBMIT_PROMPT' && event.data?.prompt) {
-      console.log('[Yavar Bridge] Received AUTO_SUBMIT_PROMPT via postMessage (paste + submit)');
       handleAutoSubmit(event.data.prompt);
     }
 
     if (event.data?.action === 'AUTO_PASTE_PROMPT' && event.data?.prompt) {
-      console.log('[Yavar Bridge] Received AUTO_PASTE_PROMPT via postMessage (paste only)');
       handleAutoPasteOnly(event.data.prompt);
     }
 
     if (event.data?.action === 'AUTO_PASTE_SCREENSHOT' && event.data?.imageData) {
-      console.log('[Yavar Bridge] Received AUTO_PASTE_SCREENSHOT via postMessage');
-      handleAutoPasteScreenshot(event.data.imageData);
+      handleAutoPasteScreenshot(event.data.imageData, event.data.requestId);
     }
 
     if (event.data?.action === 'CAPTURE_LAST_ANSWER') {
-      console.log('[Yavar Bridge] Received CAPTURE_LAST_ANSWER');
       const result = extractLastAnswer();
       const reply = result.ok
         ? {
@@ -741,19 +929,16 @@
           };
       try {
         postToYavar(reply);
-        console.log('[Yavar Bridge] Sent', reply.action, 'to parent');
       } catch (e) {
         console.warn('[Yavar Bridge] Failed to post answer to parent:', e);
       }
     }
 
     if (event.data?.action === 'AUTO_ATTACH_FILE' && event.data?.content) {
-      console.log('[Yavar Bridge] Received AUTO_ATTACH_FILE');
-      handleAttachFile(event.data.filename || 'file.md', event.data.content, event.data.mime);
+      handleAttachFile(event.data.filename || 'file.md', event.data.content, event.data.mime, event.data.requestId);
     }
 
     if (event.data?.action === 'WATCH_FOR_ANSWER') {
-      console.log('[Yavar Bridge] Received WATCH_FOR_ANSWER');
       startAnswerWatch(event.data.requestId);
     }
 
@@ -769,9 +954,12 @@
         .then(ok => postToYavar({ action: 'TEMP_CHAT_STARTED', requestId, ok }));
     }
 
+    if (event.data?.action === 'WATCH_FOR_IMAGE') {
+      watchForImage(event.data.requestId);
+    }
+
     if (event.data?.action === 'STOP_WATCH') {
-      console.log('[Yavar Bridge] Received STOP_WATCH');
-      stopAnswerWatch();
+      haltAnswer();
     }
   });
 
@@ -780,5 +968,4 @@
     postToYavar({ action: 'BRIDGE_READY', platform: detectPlatform() });
   }
 
-  console.log('[Yavar Bridge] AI Bridge loaded on:', detectPlatform());
 })();

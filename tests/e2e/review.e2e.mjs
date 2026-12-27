@@ -27,7 +27,6 @@ async function reviewUncommitted(page) {
   await page.evaluate(async () => {
     const p = window.__panel;
     await p.startReview();
-    p._folderReview = true;
     await p.showChanges();
     document.querySelector('[data-wk="review"][data-base="head"]').click();
   });
@@ -393,6 +392,8 @@ test('while several parts are explained in one reply, a part shows only its own 
       };
     });
     await reviewUncommitted(page);
+    // A busy computer may still be writing the answer here
+    await page.waitForFunction(() => /explained part 1/.test(document.querySelector('.walk-notes .answer-card .answer-body')?.textContent), null, { polling: 50, timeout: 20000 });
     const r = await page.evaluate(() => ({ seen: window.__seen, parts: (window.__asks[0].match(/^### Part \d+/gm) || []).length,
       shown: document.querySelector('.walk-notes .answer-card .answer-body').textContent }));
     assert.ok(r.parts > 1, 'several parts in one message');
@@ -415,7 +416,7 @@ test('Changes shows your work and the recent commits together, and a commit read
     writeFileSync(join(dir, 'src/cart.js'), AFTER['src/cart.js'].replace('i.price * i.qty', 'i.price * i.qty * 2'));
     await openFolder(page, 'shop', filesOf(dir));
     await stubChat(page, (label, prompt) => [...prompt.matchAll(/^### Part (\d+)/gm)].map(m => `### Part ${m[1]}\n- ok`).join('\n'));
-    await page.evaluate(async () => { const p = window.__panel; p._folderReview = true; p.walkPanel.classList.remove('hidden'); await p.showChanges(); });
+    await page.evaluate(async () => { const p = window.__panel; p.walkPanel.classList.remove('hidden'); await p.showChanges(); });
     const sheet = await page.evaluate(() => ({
       title: document.getElementById('walk-title').textContent,
       labels: [...document.querySelectorAll('#walk-body .sheet-label')].map(x => x.textContent),

@@ -16,6 +16,15 @@ test('parses repo, blob with lines, tree, PR and commit URLs', () => {
   assert.equal(parseGitHubUrl('https://github.com/a/b/pull/42/files').number, 42);
   assert.equal(parseGitHubUrl('https://github.com/a/b/commit/abc1234').sha, 'abc1234');
   assert.equal(parseGitHubUrl('https://github.com/a/b.git').repo, 'b');
+  // One commit inside a pull request, an issue, and two branches side by side
+  const inPull = parseGitHubUrl('https://github.com/a/b/pull/42/commits/abc1234def');
+  assert.deepEqual([inPull.kind, inPull.sha], ['commit', 'abc1234def']);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/issues/9').number, 9);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/issues').kind, 'other');
+  const cmp = parseGitHubUrl('https://github.com/a/b/compare/main...feat/x');
+  assert.deepEqual([cmp.kind, cmp.base, cmp.head], ['compare', 'main', 'feat/x']);
+  assert.equal(parseGitHubUrl('https://github.com/a/b/compare/v1.0..v1.2').head, 'v1.2');
+  assert.equal(parseGitHubUrl('https://github.com/a/b/compare/main...someone:fix').kind, 'other');
   assert.equal(parseGitHubUrl('https://github.com/settings/profile'), null);
   assert.equal(parseGitHubUrl('https://gitlab.com/a/b'), null);
 });
@@ -117,8 +126,13 @@ import { isSecretPath } from '../src/utils/github.js';
 
 test('local packs have no owner prefix; secrets are recognised', () => {
   assert.match(buildPack({ owner: '', repo: 'my-app', files: [{ path: 'a.py', content: 'x' }] }), /^# my-app: 1 file/);
-  for (const p of ['.env', 'app/.env.local', 'certs/server.key', 'id_rsa', '.npmrc']) assert.ok(isSecretPath(p), p);
-  for (const p of ['env.py', 'src/keys.ts', 'README.md', '.env.example.md']) assert.ok(!isSecretPath(p), p);
+  for (const p of ['.env', 'app/.env.local', 'prod.env', '.envrc', 'certs/server.key', 'example.pem', 'id_rsa', 'id_dsa', '.npmrc', '.pgpass',
+    'credentials', 'credentials.json', 'config/secrets.yml', 'aws-credentials.csv', 'client_secret_12.json', 'my-service-account.json',
+    'terraform.tfvars', 'infra/terraform.tfstate.backup', 'src/main/resources/application-prod.properties', '.aws/config', '.docker/config.json']) {
+    assert.ok(isSecretPath(p), p);
+  }
+  for (const p of ['env.py', 'src/keys.ts', 'README.md', '.env.example', '.env.example.md', 'secrets.sample.yml', 'secrets.py', 'src/credentials.ts',
+    'application.js', '.eslintrc.json', 'config/index.js', 'package.json']) assert.ok(!isSecretPath(p), p);
 });
 
 import { blobUrl, parseFileRef, fencedFile, CITE_RULE } from '../src/utils/github.js';
@@ -180,4 +194,26 @@ test('the files an answer asks for are real, readable and not secret', async () 
   assert.match(all, /deep\/\n\s+b\.js/);
   assert.match(all, /lib\/\n\s+c\.js/);
   assert.doesNotMatch(outlineTree(['src/a.js', 'lib/c.js'], ['src/a.js'], 50), /c\.js/);
+});
+
+test('fileOutline lists the definitions of Python and JavaScript files, and nothing for other languages', async () => {
+  const { fileOutline } = await import('../src/utils/github.js');
+  const py = 'import os\n\nclass Cart:\n    def total(self):\n        return 1\n\nasync def fetch():\n    pass\n';
+  assert.deepEqual(fileOutline(py, 'a/cart.py'), [
+    { line: 3, kind: 'class', name: 'Cart' }, { line: 4, kind: 'def', name: 'total' }, { line: 7, kind: 'def', name: 'fetch' }
+  ]);
+  const js = 'import x from "y";\nexport function a() {}\nexport default class B {}\nconst c = (n) => n;\nexport const d = async x => x;\nconst notFn = 5;\nexport async function* e() {}\n';
+  assert.deepEqual(fileOutline(js, 'src/a.js').map(o => `${o.line} ${o.kind} ${o.name}`),
+    ['2 function a', '3 class B', '4 function c', '5 function d', '7 function e']);
+  assert.deepEqual(fileOutline('fn main() {}', 'src/main.rs'), []);
+});
+
+import { changeOf } from '../src/utils/github.js';
+
+test('a change on GitHub has one name, address and place to keep it', () => {
+  assert.equal(changeOf({ kind: 'pull', number: 7 }).ref, 'refs/pull/7/head');
+  assert.equal(changeOf({ kind: 'commit', sha: 'abc1234def' }).label, 'Commit abc1234');
+  const c = changeOf({ kind: 'compare', base: 'main', head: 'feat/x' });
+  assert.deepEqual([c.page, c.ref, c.moves], ['compare/main...feat/x', 'feat/x', true]);
+  assert.equal(changeOf({ kind: 'issue', number: 9 }), null);
 });

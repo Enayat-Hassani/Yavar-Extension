@@ -77,7 +77,7 @@ export class ContextPart {
       const c = w.change;
       const content = c && !c.local ? await this.fetchFileAt(c.owner, c.repo, c.ref, path)
         : c?.kind === 'commit' ? await this.localFileAt(c.sha, path) : await this.readRepoFile(path);
-      const imports = resolveImports(extractImports(content, path), path, t.fileSet)
+      const imports = resolveImports(extractImports(content, path), path, t.fileSet, t.repo)
         .filter(p => p !== path && !sent.has(p) && isReadablePath(p) && !isSecretPath(p));
       const files = [];
       let size = 0;
@@ -93,7 +93,7 @@ export class ContextPart {
       const deps = files.filter(f => f.path !== path);
       const what = [files.some(f => f.path === path) ? `the whole of \`${path}\` as it is after the change` : '',
         deps.length ? `the project files ${c ? 'it' : `\`${path}\``} imports (${deps.map(f => `\`${f.path}\``).join(', ')})` : ''].filter(Boolean).join(', and ');
-      return { attachment: { filename: 'context-files.md', content: this.packFor(files) }, note: `Also attached, "context-files.md": ${what}.` };
+      return { paths: files.map(f => f.path), attachment: { filename: 'context-files.md', content: this.packFor(files) }, note: `Also attached, "context-files.md": ${what}.` };
     } catch (e) {
       return null;   // the question still goes, without the extra files
     } finally {
@@ -124,6 +124,7 @@ export class ContextPart {
       `Here ${files.length === 1 ? 'is the file' : 'are the files'} you asked for, attached as "${fname}". ` +
       `Now give your full answer to my last question, in the same shape as before, without asking for more files.`,
       { via: 'chat', inline: true, topic: chat.topic, attachments: [{ filename: fname, content: this.packFor(files) }], show });
+    if (chat.lost?.length) files.forEach(f => sent.delete(f.path));
     return more || text;
   }
 

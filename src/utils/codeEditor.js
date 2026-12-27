@@ -5,6 +5,39 @@
 
 import { keywordInfo } from './markdown.js';
 
+// CodeMirror and its modes are 235 KB of script, wanted only once you write:
+// notes, typing practice, or editing a file. They load on first use, in order
+// (the HTML mode needs the ones before it).
+const PARTS = ['codemirror', 'xml', 'css', 'javascript', 'python', 'htmlmixed'];
+let loading = null;
+export function loadCodeMirror() {
+  loading = loading || Promise.all(PARTS.map((name) => new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = `/lib/codemirror/${name}.min.js`;
+    el.async = false;
+    el.onload = resolve;
+    el.onerror = () => reject(new Error("the editor couldn't be loaded"));
+    document.head.appendChild(el);
+  }))).then(() => window.CodeMirror).catch((e) => { loading = null; throw e; });
+  return loading;
+}
+
+// A code editor as Yavar sets it up; loadCodeMirror() first
+export function codeEditor(host, { lang = '', extraKeys = {}, ...options } = {}) {
+  const CM = window.CodeMirror;
+  defineGenericMode(CM);
+  const cm = CM(host, {
+    mode: cmModeFor(lang), theme: 'yavar', lineNumbers: true, tabSize: 4, indentUnit: 4, indentWithTabs: false,
+    extraKeys: {
+      Tab: (ed) => ed.somethingSelected() ? ed.indentSelection('add') : ed.replaceSelection(' '.repeat(ed.getOption('indentUnit'))),
+      ...extraKeys
+    },
+    ...options
+  });
+  cm.addKeyMap(closeBracketKeys(CM));
+  return cm;
+}
+
 const BUNDLED = {
   python: 'python', py: 'python',
   javascript: 'javascript', js: 'javascript', jsx: 'javascript', node: 'javascript',

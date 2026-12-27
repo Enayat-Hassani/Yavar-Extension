@@ -2,10 +2,22 @@
 // the dock.
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
-import { cmModeFor, defineGenericMode, closeBracketKeys } from '../utils/codeEditor.js';
+import { codeEditor } from '../utils/codeEditor.js';
 import { icon } from '../utils/icons.js';
 
 export class SheetsPart {
+  // The reading sheet's header. A project's two sides, its reading map and its
+  // changes, are tabs there: `tab` is the one showing.
+  sheetTitle(title, sub, tab = null) {
+    const heading = document.getElementById('walk-title');
+    heading.textContent = title;
+    heading.classList.toggle('sr-only', !!tab);
+    document.getElementById('walk-sub').textContent = sub;
+    const tabs = document.getElementById('walk-tabs');
+    tabs.hidden = !tab;
+    tabs.querySelectorAll('[data-project]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.project === tab)));
+  }
+
   // A dock's content: the quick actions in one row, ending in a floating
   // chat button. It unrolls the question field over the row, leftwards from
   // itself, and becomes the field's send button (so the dock doesn't grow).
@@ -42,16 +54,18 @@ export class SheetsPart {
     return q;
   }
 
-  // Pinned at the top of the sheet: a way back, what you're reading and where
+  // Pinned at the top of the sheet: a way back, what you're reading, where
   // you are in it (the step list opens from it), Previous, a forward control
-  // and ✕, over a thin progress line. It stands in for the sheet's header, so
+  // and ✕, over a thin progress line. In a narrow panel the position and the
+  // steps drop to a second row, so the name is never cut to a few letters. It stands in for the sheet's header, so
   // the answer gets the height. `act` names the sheet's data attribute (wk,
   // rb); `context` is text, the other titles are markup.
   stepBar({ act, back = '', context, where, first, next, pct, items, extra = '' }) {
     const a = `data-${act}`;
     return `<div class="wk-bar"><div class="wk-row">${back}` +
+        `<span class="wk-ctx" title="${this.escapeHtml(context)}">${this.escapeHtml(context)}</span>` +
         `<button type="button" class="wk-where" ${a}="list" aria-expanded="false">` +
-          `<span class="wk-ctx">${this.escapeHtml(context)}</span><span class="wk-pos">${where}</span><span class="wk-chev" aria-hidden="true"></span></button>` +
+          `<span class="wk-pos">${where}</span><span class="wk-chev" aria-hidden="true"></span></button>` +
         `<span class="wk-steps"><button type="button" class="wk-step" ${a}="prev" aria-label="Previous"${first ? ' disabled' : ''}>‹</button>${next}</span>` +
         `<button type="button" class="wk-close" ${a}="close" title="Close (Esc)" aria-label="Close">✕</button>` +
       `</div>` +
@@ -67,17 +81,10 @@ export class SheetsPart {
   // firstLine numbers it like the file (a block of lines 16-49 starts at 16);
   // Ctrl/Cmd+Enter calls onSubmit.
   makeCodeBox(host, { value = '', lang = '', firstLine = 1, placeholder = '', onChange = null, onSubmit = null }) {
-    defineGenericMode(CodeMirror);
-    const cm = CodeMirror(host, {
-      value, mode: cmModeFor(lang), theme: 'yavar', lineNumbers: true, firstLineNumber: firstLine,
-      lineWrapping: false, viewportMargin: Infinity, tabSize: 4, indentUnit: 4, indentWithTabs: false,
-      extraKeys: {
-        'Ctrl-Enter': () => onSubmit?.(),
-        'Cmd-Enter': () => onSubmit?.(),
-        Tab: (ed) => ed.somethingSelected() ? ed.indentSelection('add') : ed.replaceSelection(' '.repeat(ed.getOption('indentUnit')))
-      }
+    const cm = codeEditor(host, {
+      value, lang, firstLineNumber: firstLine, lineWrapping: false, viewportMargin: Infinity,
+      extraKeys: { 'Ctrl-Enter': () => onSubmit?.(), 'Cmd-Enter': () => onSubmit?.() }
     });
-    cm.addKeyMap(closeBracketKeys(CodeMirror));
     // CodeMirror 5 here has no placeholder addon: a hint shown while it's empty
     const hint = document.createElement('span');
     hint.className = 'code-box-hint';

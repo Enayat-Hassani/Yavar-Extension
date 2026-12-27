@@ -22,7 +22,6 @@ async function startReview(page) {
   await page.evaluate(async () => {
     const p = window.__panel;
     await p.startReview();
-    p._folderReview = true;
     await p.showChanges();
     document.querySelector('[data-wk="review"][data-base="head"]').click();
   });
@@ -110,7 +109,10 @@ test('a file walk offers the same help as a change, and typing practice compares
       const p = window.__panel;
       const fence = '`'.repeat(3);
       p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up the items."},{"start":7,"end":9,"title":"count()","explain":"Counts them."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
     });
     await page.waitForFunction(() => window.__panel.walk?.blocks);
     const r = await page.evaluate(async () => {
@@ -149,7 +151,10 @@ test('the reader brings back the walk its highlight belongs to, even after the p
       const p = window.__panel;
       const fence = '`'.repeat(3);
       p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up the items."},{"start":7,"end":9,"title":"count()","explain":"Counts them."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
     });
     await page.waitForFunction(() => window.__panel.walk?.blocks);
     const reader = await b.open('reader.html', { width: 1000, height: 500 });
@@ -189,7 +194,10 @@ test('a file walk says so when its file changed since, and can be walked again',
       const fence = '`'.repeat(3);
       window.__walks = 0;
       p.askForJson = async (prompt, o) => (window.__walks++, { value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up the items."},{"start":7,"end":9,"title":"count()","explain":"Counts them."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
     });
     await page.waitForFunction(() => window.__panel.walk?.blocks);
     // Opened again unchanged: no notice
@@ -231,7 +239,7 @@ test('saved walks make room for themselves: the ones unused longest go, and only
       // A few old walks and little else: nothing goes
       await chrome.storage.local.set({ 'walk:o/r:a.js': walk(200), 'journey:o/r': { path: [], pad } });
       await p.pruneWalks();
-      const light = Object.keys(await chrome.storage.local.get(null)).length;
+      const light = Object.keys(await chrome.storage.local.get(null)).filter(k => /^(walk|journey):/.test(k)).length;
       // 20 walks unused for 200 days and 40 recent ones, about 7.2 MB
       const many = {};
       for (let k = 0; k < 20; k++) many[`walk:o/r:old${k}.js`] = walk(200 + k);
@@ -260,7 +268,10 @@ test('reaching the last block of a file marks it read on the reading map', async
       await p.saveJourney({ summary: 'A cart.', path: [{ file: 'src/cart.js', why: '' }, { file: 'src/tax.js', why: '' }], parts: [], done: [] });
       const fence = '`'.repeat(3);
       p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"a"},{"start":7,"end":9,"title":"count()","explain":"b"}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
       const before = [...(p.journey.done || [])];
       await p.gotoWalk(1);
       return { before, after: (await p.loadJourney()).done };
@@ -294,6 +305,87 @@ test('the reading map gives the big picture and the README before the code, and 
   } finally { await b.close(); }
 });
 
+test('the reading map asks for the syntax of the whole project once, and a file\'s Syntax tab builds on it', async () => {
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');
+    await openFolder(page, 'shop', filesOf(makeRepo({ ...BEFORE, 'README.md': '# Shop\n\nA cart.\n' }, AFTER)));
+    await stubChat(page, (label) => label === 'Syntax across the project' ? 'Default parameters, see `src/cart.js:1-5`.' : 'ok');
+    const r = await page.evaluate(async () => {
+      const p = window.__panel;
+      const wait = async (f) => { for (let t = 0; t < 50 && !f(); t++) await new Promise(x => setTimeout(x, 100)); };
+      await p.saveJourney({ summary: 'A cart.', path: [{ file: 'src/cart.js', why: '' }], parts: [], done: [] });
+      p.renderJourney();
+      const box = () => document.querySelector('.jr-syntax');
+      const closed = !box().open;
+      box().open = true;
+      await wait(() => p.journey.syntax);
+      const asked = window.__asks.map(a => ({ label: a.label, attached: a.attached, prompt: a.prompt }));
+      // Back on the map, the saved answer shows without asking
+      p.showJourneyMap();
+      box().open = true;
+      await new Promise(x => setTimeout(x, 200));
+      const shown = document.querySelector('.jr-syntax-body')?.textContent || '';
+      // A file's Syntax prompt then carries the project answer
+      const fence = '`'.repeat(3);
+      p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds."}]}\n${fence}`), text: '', tried: 1 });
+      await p.startWalk('src/cart.js');
+      await wait(() => p.walk?.levels?.overview);
+      document.querySelector('[data-level="syntax"]').click();
+      await wait(() => p.walk.levels?.syntax);
+      return { closed, asked, shown, askedAfter: window.__asks.length, syntaxPrompt: window.__asks.at(-1).prompt, saved: p.journey.syntax };
+    });
+    assert.equal(r.closed, true);
+    assert.equal(r.asked.length, 1);
+    assert.equal(r.asked[0].label, 'Syntax across the project');
+    assert.deepEqual(r.asked[0].attached, ['shop-core-files.md']);
+    assert.match(r.asked[0].prompt, /language features and idioms this project uses/);
+    assert.match(r.asked[0].prompt, /path\/to\/file\.ext:START-END/);
+    assert.match(r.shown, /Default parameters/);
+    assert.equal(r.askedAfter, 3);   // syntax of the project, the file's overview, the file's syntax: the reopened map asked nothing
+    assert.match(r.syntaxPrompt, /language features and syntax[\s\S]*mark which features are new[\s\S]*### Syntax across the project\n\nDefault parameters/);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('Overview and Syntax cover a long file whole, outline what is cut, and stay through Next lines', async () => {
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');
+    const long = (n) => Array.from({ length: n }, (_, i) => `export function f${i + 1}() { return ${i + 1}; }`).join('\n') + '\n';
+    const extra = { 'src/big.js': long(1000), 'src/huge.js': long(5000) };
+    await openFolder(page, 'shop', filesOf(makeRepo({ ...BEFORE, ...extra }, { ...AFTER, ...extra })));
+    await stubChat(page, (label) => label === 'Overview' ? 'Many small functions.' : 'ok');
+    const r = await page.evaluate(async () => {
+      const p = window.__panel;
+      const wait = async (f) => { for (let t = 0; t < 50 && !f(); t++) await new Promise(x => setTimeout(x, 100)); };
+      const fence = '`'.repeat(3);
+      p.askForJson = async (prompt, o) => {
+        const [, start, end] = /lines (\d+)-(\d+)/.exec(prompt);
+        return { value: o.parse(`${fence}json\n{"summary":"Many.","blocks":[{"start":${start},"end":${end},"title":"all","explain":"Adds."}]}\n${fence}`), text: '', tried: 1 };
+      };
+      await p.startWalk('src/big.js');
+      await wait(() => p.walk?.levels?.overview);
+      const range = p.walk.range;
+      const bigPrompt = window.__asks[0].prompt;
+      await p.createWalk('src/big.js', null, 401);   // Next lines
+      const next = { start: p.walk.range.start, overview: p.walk.levels?.overview, asks: window.__asks.length };
+      await p.startWalk('src/huge.js');
+      await wait(() => p.walk?.levels?.overview && p.walk.path === 'src/huge.js');
+      return { range, bigPrompt, next, hugePrompt: window.__asks.at(-1).prompt };
+    });
+    assert.equal(r.range.end, 400);   // the blocks cover 400 lines; the overview covers all of them
+    assert.match(r.bigPrompt, /^The attached "big\.js\.md" is `src\/big\.js` from shop \(lines 1-1000\)\./);
+    assert.equal(r.next.start, 401);
+    assert.equal(r.next.overview, 'Many small functions.');
+    assert.equal(r.next.asks, 1);
+    assert.match(r.hugePrompt, /The file has 5000 lines; lines 1-\d+ are shown\./);
+    assert.match(r.hugePrompt, /Outline of the definitions after them \(the first 400 of \d+\):\n- line \d+: function f\d+/);
+    assert.doesNotMatch(r.hugePrompt, /line 1: function f1\b/);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
 test('in a file walk, Explain more studies the block and Line by line waits in the ⋯ menu', async () => {
   const b = await launch();
   try {
@@ -304,7 +396,10 @@ test('in a file walk, Explain more studies the block and Line by line waits in t
       const p = window.__panel;
       const fence = '`'.repeat(3);
       p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up the items."},{"start":7,"end":9,"title":"count()","explain":"Counts them."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
       const ask = async (act) => {
         const n = window.__asks.length;
         document.querySelector(`.wk-dock [data-wk="${act}"]`).click();
@@ -334,7 +429,10 @@ test('the ⋯ menu keeps the bar one row, and closes on a choice, a click elsewh
       const p = window.__panel;
       const fence = '`'.repeat(3);
       p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up."},{"start":7,"end":9,"title":"count()","explain":"Counts."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
     });
     const menuOpen = () => page.evaluate(() => !document.querySelector('.wk-extra').hidden);
     // Every control of the bar sits on one row, even this narrow
@@ -367,7 +465,10 @@ test('the chat button unrolls a field that names the lines, and Escape rolls it 
       const p = window.__panel;
       const fence = '`'.repeat(3);
       p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up."},{"start":7,"end":9,"title":"count()","explain":"Counts."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
     });
     const fieldOpen = () => page.evaluate(() => !document.querySelector('.wk-ask').hidden);
     const dockHeight = () => page.evaluate(() => document.querySelector('.wk-dock').offsetHeight);
@@ -406,7 +507,10 @@ test('the bar shows as many actions as the panel is wide, and ⋯ holds the rest
       const p = window.__panel;
       const fence = '`'.repeat(3);
       p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};   // these journeys read block by block
       await p.startWalk('src/cart.js');
+      await p.saveWalk({ ...p.walk, level: 'lines' });
+      await p.renderWalk();
     });
     const split = () => page.evaluate(() => ({
       bar: [...document.querySelectorAll('.wk-acts > .run-ask')].map(x => x.textContent),
@@ -415,7 +519,7 @@ test('the bar shows as many actions as the panel is wide, and ⋯ holds the rest
     }));
     const narrow = await split();
     assert.deepEqual(narrow.bar, ['Explain', 'Type', 'Quiz', 'Lines']);
-    assert.deepEqual(narrow.menu, ['Find bugs', 'Better ways', 'How to test it']);
+    assert.deepEqual(narrow.menu, ['Find bugs', 'Improve it', 'How to test it']);
     assert.equal(narrow.more, true);
     // Wide enough for all of them: no ⋯
     await page.setViewportSize({ width: 800, height: 700 });
@@ -480,7 +584,7 @@ test('the reading order can be edited: moved, dragged, taken out and added to', 
     await page.click('[aria-label="Take src/tax.js out of the order"]');
     await page.fill('.jr-add-input', 'plan.md');
     await page.press('.jr-add-input', 'Enter');
-    await page.waitForFunction(() => document.querySelectorAll('.jr-path li').length === 3);
+    await page.waitForFunction(() => document.querySelectorAll('.jr-path li').length === 3, null, { polling: 100 });
     assert.deepEqual(await order(), ['README.md', 'src/cart.js', 'plan.md']);
     // Only files of the project can be added
     await page.fill('.jr-add-input', 'nope.js');
@@ -610,6 +714,130 @@ test('the reader wraps long lines keeping their numbers, and shows Markdown rend
     assert.equal(await reader.getAttribute('#rd-wrap', 'aria-pressed'), 'true');
     await reader.click('#rd-preview');
     assert.equal(await reader.isVisible('#rd-code'), true);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('a new file walk starts with the big picture, then its syntax, then block by block', async () => {
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');
+    await openFolder(page, 'shop', filesOf(makeRepo(BEFORE, AFTER)));
+    await stubChat(page, (label) => label === 'Overview' ? 'Two functions, **1-5** and **7-9**.' : 'Default parameters on **1**.');
+    await page.evaluate(async () => {
+      const p = window.__panel;
+      const fence = '`'.repeat(3);
+      p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"Cart totals.","blocks":[{"start":1,"end":5,"title":"total()","explain":"Adds up the items."},{"start":7,"end":9,"title":"count()","explain":"Counts them."}]}\n${fence}`), text: '', tried: 1 });
+      await p.startWalk('src/cart.js');
+    });
+    await page.waitForFunction(() => window.__panel.walk?.levels?.overview);
+    const r = await page.evaluate(async () => {
+      const p = window.__panel;
+      const tabs = () => [...document.querySelectorAll('.wk-levels [role="tab"]')].map(t => `${t.textContent}${t.getAttribute('aria-selected') === 'true' ? '*' : ''}`);
+      const first = { tabs: tabs(), text: document.querySelector('.wk-level-notes')?.textContent || '', refs: document.querySelectorAll('.wk-level-notes .line-ref').length };
+      document.querySelector('[data-level="syntax"]').click();
+      for (let t = 0; t < 50 && !p.walk.levels?.syntax; t++) await new Promise(x => setTimeout(x, 100));
+      // Back to the overview: kept, not asked again
+      document.querySelector('[data-level="overview"]').click();
+      await new Promise(x => setTimeout(x, 200));
+      const kept = document.querySelector('.wk-level-notes')?.textContent || '';
+      // A question on the overview is about the whole file, and kept under it
+      document.querySelector('.wk-ask-input').value = 'Why two functions?';
+      document.querySelector('.wk-ask-send').click();
+      for (let t = 0; t < 50 && !p.walk.levelNotes?.overview; t++) await new Promise(x => setTimeout(x, 100));
+      const question = window.__asks[2]?.prompt || '';
+      // Stepping the blocks is reading line by line
+      document.querySelector('[data-wk="next"]').click();
+      await new Promise(x => setTimeout(x, 200));
+      return { first, kept, after: tabs(), title: document.querySelector('.wk-title')?.textContent,
+        question, notes: p.walk.levelNotes?.overview?.map(n => n.label),
+        asked: window.__asks.map(a => a.label), overviewPrompt: window.__asks[0].prompt, syntaxPrompt: window.__asks[1]?.prompt || '' };
+    });
+    assert.deepEqual(r.first.tabs, ['Overview*', 'Syntax', 'Lines']);
+    assert.match(r.first.text, /Two functions/);
+    assert.equal(r.first.refs, 2);
+    assert.deepEqual(r.asked, ['Overview', 'Syntax', 'Why two functions?']);
+    assert.match(r.question, /^Below is `src\/cart\.js` from shop \(lines 1-9\)\. I'm reading it from the big picture \(its overview\).*My question: Why two functions\?/);
+    assert.match(r.question, /What you told me about this earlier:\n\n### Overview\n\nTwo functions/);
+    assert.deepEqual(r.notes, ['Why two functions?']);
+    assert.match(r.overviewPrompt, /^Below is `src\/cart\.js` from shop \(lines 1-9\)\. Give me the big picture/);
+    assert.match(r.overviewPrompt, /total\(items, tax = 0\)/);
+    assert.match(r.syntaxPrompt, /language features and syntax/);
+    assert.match(r.kept, /Two functions/);
+    assert.deepEqual(r.after, ['Overview', 'Syntax', 'Lines*']);
+    assert.equal(r.title, 'count()');
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('a narrow walk bar keeps the name whole on its row, and the block shows its own lines above its explanation', async () => {
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');   // 420px
+    await openFolder(page, 'shop', filesOf(makeRepo(BEFORE, AFTER)));
+    await stubChat(page, LINES);
+    await startReview(page);
+    await page.waitForFunction(() => document.querySelector('.wk-code:not([hidden])'));
+    const r = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      const ctx = document.querySelector('.wk-ctx');
+      const code = document.querySelector('.wk-code');
+      return {
+        cut: ctx.scrollWidth > ctx.clientWidth,
+        posBelowName: box('.wk-pos').top > box('.wk-ctx').bottom - 2,
+        stepsWithPos: Math.abs(box('.wk-steps').top - box('.wk-where').top) < 6,
+        numbers: [...code.querySelectorAll('i')].map(i => i.textContent),
+        code: code.querySelector('code').textContent.split('\n').length > 0 && code.textContent.includes('i.price * i.qty'),
+        codeAboveNotes: code.getBoundingClientRect().bottom <= box('.walk-notes').top + 1
+      };
+    });
+    assert.equal(r.cut, false);
+    assert.equal(r.posBelowName, true);
+    assert.equal(r.stepsWithPos, true);
+    // The lines the part covers, numbered as in the file
+    assert.deepEqual(r.numbers.slice(0, 2), ['1', '2']);
+    assert.equal(r.code, true);
+    assert.equal(r.codeAboveNotes, true);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
+
+test('the reader offers the way into the panel: Open in Yavar on a walk, a walk of the lines on a citation', async () => {
+  const b = await launch();
+  try {
+    const page = await b.open('sidepanel.html');
+    await openFolder(page, 'shop', filesOf(makeRepo(BEFORE, AFTER)));
+    await stubChat(page, LINES);
+    await startReview(page);
+    const reader = await b.open('reader.html', { width: 1000, height: 500 });
+    await wait(reader, 500);
+    const walking = await reader.evaluate(() => ({
+      open: document.getElementById('rd-open').textContent,
+      lit: [...document.getElementById('rd-gutter').children].map((g, k) => g.classList.contains('is-lit') ? k + 1 : 0).filter(Boolean)
+    }));
+    assert.equal(walking.open, 'Open in Yavar');
+    // The numbers of the highlighted rows stand out from the rest
+    assert.ok(walking.lit.length >= 2, 'the highlighted rows have lit numbers');
+
+    // The same lines opened from a citation: no walk, so the button offers one
+    await reader.evaluate(async () => {
+      const { readerView } = await chrome.storage.session.get('readerView');
+      await chrome.storage.session.set({ readerView: { ...readerView, walk: null, nav: null, label: '', diff: null, lines: { start: 1, end: 3 }, ts: Date.now() } });
+    });
+    await reader.waitForFunction(() => document.getElementById('rd-open').textContent === 'Walk these lines');
+
+    // The panel, opened by that click, walks them (followReader is what it runs)
+    await page.evaluate(async () => {
+      const p = window.__panel;
+      const fence = '`'.repeat(3);
+      p.askForJson = async (prompt, o) => ({ value: o.parse(`${fence}json\n{"summary":"","blocks":[{"start":1,"end":3,"title":"total()","explain":"Adds up."}]}\n${fence}`), text: '', tried: 1 });
+      p.askLevel = async () => {};
+      await p.followReader({ dir: 0, walk: null, repo: { source: 'local', repo: 'shop', name: 'shop' }, path: 'src/cart.js', lines: { start: 1, end: 3 } });
+    });
+    await page.waitForFunction(() => window.__panel.walk?.blocks);
+    const w = await page.evaluate(() => ({ path: window.__panel.walk.path, range: window.__panel.walk.range }));
+    assert.equal(w.path, 'src/cart.js');
+    assert.deepEqual(w.range, { start: 1, end: 3 });
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });

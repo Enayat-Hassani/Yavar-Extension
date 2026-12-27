@@ -1,47 +1,14 @@
 /* Yavar - Options Page Styles */
 
 :root {
-  --bg-primary: #f8f8fa;        /* same page colour as the panel */
-  --bg-secondary: #ffffff;
-  --bg-tertiary: #e8e8ed;
-  --text-primary: #1d1d1f;
-  --text-secondary: #6e6e73;
-  --accent: #0071e3;
-  --accent-hover: #0077ed;
-  --danger: #ff3b30;
-  --success: #34c759;
-  --border: rgba(0, 0, 0, 0.08);
-  --on-accent: #ffffff;
-  /* Model marks, as in the panel */
-  --brand-neutral: #6e6e73;
-  --brand-chatgpt: #10a37f;
-  --brand-claude: #d97757;
-  --brand-gemini: linear-gradient(135deg, #4285f4, #9b72cb);
-  /* Shape and motion: the same scale as the side panel */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 18px;
-  --dur-quick: 140ms;
-  --dur-base: 200ms;
-  --ease-std: cubic-bezier(0.2, 0, 0, 1);
-  color-scheme: light;
+  --bg-secondary: #ffffff;      /* cards here are white, on the panel's page colour */
+  --bg-tertiary: #f1f3f6;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-primary: #1c1c1e;
-    --bg-secondary: #2c2c2e;
-    --bg-tertiary: #3a3a3c;
-    --text-primary: #f5f5f7;
-    --text-secondary: #a1a1a6;
-    --accent: #0a84ff;
-    --accent-hover: #409cff;
-    --danger: #ff453a;
-    --success: #30d158;
-    --border: rgba(255, 255, 255, 0.1);
-    color-scheme: dark;
+    --bg-secondary: #1a1d22;
+    --bg-tertiary: #272c34;
   }
 }
 
@@ -56,9 +23,9 @@
   border-radius: var(--r-md);
   background: var(--text-primary);
   color: var(--bg-secondary);
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-weight: 500;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-lg);
 }
 
 .toast[hidden] { display: none; }
@@ -89,7 +56,7 @@ body {
 }
 
 .header h1 {
-  font-size: 24px;
+  font-size: var(--fs-2xl);
   font-weight: 600;
   margin-bottom: 8px;
   letter-spacing: -0.3px;
@@ -104,10 +71,11 @@ body {
 
 .settings-container[hidden] { display: none; }
 
-/* General / Prompts */
+/* One page of settings per kind of task */
 .page-nav {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  column-gap: var(--sp-5);
   border-bottom: 1px solid var(--border);
 }
 
@@ -116,7 +84,7 @@ body {
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 500;
   text-decoration: none;
   transition: color var(--dur-quick) var(--ease-std);
@@ -130,11 +98,11 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   padding: 20px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-sm);
 }
 
 .settings-section h2 {
-  font-size: 16px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   margin-bottom: 16px;
   padding-bottom: 12px;
@@ -153,7 +121,7 @@ body {
 
 .setting-item label {
   display: block;
-  font-size: 14px;
+  font-size: var(--fs-md);
   margin-bottom: 8px;
 }
 
@@ -167,7 +135,7 @@ body {
   color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  font-size: 14px;
+  font-size: var(--fs-md);
   outline: none;
   font-family: inherit;
   transition: border-color var(--dur-quick);
@@ -185,10 +153,18 @@ body {
 }
 
 .help-text {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
   margin-top: 6px;
 }
+
+/* A note under a control keeps its distance; the last one adds no space */
+.settings-section > .help-text:last-child { margin: var(--sp-3) 0 0; }
+.setting-item input + .input-row { margin: var(--sp-2) 0 0; }
+#chat-models h2 { margin-bottom: 0; }   /* the list's own top rule is this one */
+#chat-models .models-list { border-top: none; }
+::placeholder { color: var(--text-secondary); opacity: 1; }
+:is(.btn-primary, .btn-secondary):disabled { opacity: 0.55; cursor: progress; }
 
 .settings-section > .help-text {
   margin: 0 0 16px;
@@ -226,7 +202,7 @@ body {
   position: relative;
   width: 44px;
   height: 24px;
-  background: var(--bg-tertiary);
+  background: color-mix(in srgb, var(--text-primary) 14%, var(--bg-secondary));
   border-radius: var(--r-lg);
   transition: background var(--dur-base);
   border: 1px solid var(--border);
@@ -245,7 +221,7 @@ body {
 }
 
 .toggle-label input:checked + .toggle {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
 }
 
@@ -260,7 +236,7 @@ body {
 .btn-danger {
   padding: 10px 20px;
   border-radius: var(--r-md);
-  font-size: 14px;
+  font-size: var(--fs-md);
   cursor: pointer;
   transition: background-color var(--dur-quick) var(--ease-std), color var(--dur-quick) var(--ease-std), border-color var(--dur-quick) var(--ease-std);
   border: none;
@@ -269,13 +245,12 @@ body {
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
-  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.2);
+  background: var(--primary-hover);
 }
 
 .btn-secondary {
@@ -288,15 +263,14 @@ body {
   border-color: var(--accent);
 }
 
+/* Quiet until aimed at: it shouldn't be the loudest thing on the page */
 .btn-danger {
-  background: var(--danger);
-  color: white;
+  background: none;
+  color: var(--danger-ink);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-.btn-danger:hover {
-  background: color-mix(in srgb, var(--danger) 85%, #000);
-  box-shadow: 0 2px 8px rgba(255, 59, 48, 0.2);
-}
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
 /* Disabled Sites */
 .input-row {
@@ -323,7 +297,7 @@ body {
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
   border-radius: var(--r-xl);
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 
 .disabled-site-tag button {
@@ -337,7 +311,7 @@ body {
 }
 
 .disabled-site-tag button:hover {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 /* Shortcuts Info */
@@ -349,7 +323,7 @@ body {
 }
 
 .shortcuts-info h3 {
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 500;
   margin-bottom: 12px;
   color: var(--text-secondary);
@@ -357,7 +331,7 @@ body {
 
 .shortcuts-info p {
   margin-bottom: 8px;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .shortcuts-info p:last-child {
@@ -367,7 +341,7 @@ body {
 kbd {
   display: inline-block;
   padding: 3px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-family: monospace;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
@@ -389,7 +363,7 @@ kbd {
   padding-top: 24px;
   border-top: 1px solid var(--border);
   text-align: center;
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--text-secondary);
 }
 
@@ -398,7 +372,7 @@ kbd {
   text-align: center;
   padding: 24px;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 /* ===== Prompt Templates ===== */
@@ -432,7 +406,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: var(--fs-lg);
 }
 
 .template-name-input {
@@ -443,7 +417,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
@@ -452,7 +426,7 @@ kbd {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
@@ -465,7 +439,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   line-height: 1.5;
   resize: vertical;
@@ -473,10 +447,10 @@ kbd {
 }
 
 /* IELTS coach steps */
-.coach-step-name { flex: 1; font-size: 14px; font-weight: 600; }
-.btn-small { padding: 4px 10px; font-size: 12px; }
-.coach-step-error { margin-top: 6px; font-size: 12px; color: var(--danger); }
-#coach-about { font-family: inherit; font-size: 14px; resize: none; }
+.coach-step-name { flex: 1; font-size: var(--fs-md); font-weight: 600; }
+.btn-small { padding: 4px 10px; font-size: var(--fs-sm); }
+.coach-step-error { margin-top: 6px; font-size: var(--fs-sm); color: var(--danger-ink); }
+#coach-about { font-family: inherit; font-size: var(--fs-md); resize: none; }
 
 .template-icon-input:focus,
 .template-name-input:focus,
@@ -503,7 +477,7 @@ kbd {
 .btn-icon-danger:hover {
   background: rgba(255, 59, 48, 0.1);
   border-color: rgba(255, 59, 48, 0.3);
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .templates-actions {
@@ -516,7 +490,7 @@ kbd {
   background: var(--bg-tertiary);
   padding: 1px 5px;
   border-radius: var(--r-xs);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -559,10 +533,10 @@ kbd {
   gap: 2px;
 }
 
-.model-row-name { font-size: 14px; }
+.model-row-name { font-size: var(--fs-md); }
 
 .model-row-url {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -583,7 +557,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-md);
   outline: none;
 }
 
@@ -602,7 +576,7 @@ kbd {
   max-height: 260px;
   overflow-y: auto;
   margin: 6px 0 10px;
-  border: 1px solid var(--border, #d2d2d7);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
 }
 .free-models:has(> .help-text) { border: none; max-height: none; }
@@ -611,14 +585,14 @@ kbd {
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--fs-base);
   cursor: pointer;
 }
-.free-model + .free-model { border-top: 1px solid var(--border, #d2d2d7); }
+.free-model + .free-model { border-top: 1px solid var(--border); }
 .free-model-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.free-model-meta { color: var(--text-secondary, #6e6e73); font-size: 12px; }
+.free-model-meta { color: var(--text-secondary); font-size: var(--fs-sm); }
 .setting-item .free-model input { margin: 0; flex-shrink: 0; }
-.free-model-name b { color: var(--accent, #0071e3); }
+.free-model-name b { color: var(--accent); }
 
 /* One focus ring for every control */
 :where(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

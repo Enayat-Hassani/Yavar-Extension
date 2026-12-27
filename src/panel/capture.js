@@ -6,8 +6,7 @@ import { captureLabel, captureMarkdown, hasCaptureText } from '../utils/capture.
 export class CapturePart {
   // From the chat view the screenshot goes straight into the chat you're
   // looking at; from the Yavar view it joins the message you're writing
-  async captureScreenshot(target = 'composer') {
-    this._shotTarget = target;
+  async captureScreenshot() {
     try {
       // Ask background to inject area selection overlay on the active tab
       chrome.runtime.sendMessage({ action: 'start_area_select' });
@@ -39,11 +38,6 @@ export class CapturePart {
         this.showNotification('Could not crop the screenshot');
         return;
       }
-    }
-    if (this._shotTarget === 'chat' && this._view === 'chat') {
-      this._shotTarget = null;
-      this.forwardScreenshotToIframe(image);
-      return;
     }
     if (hasCaptureText(capture)) {
       const label = captureLabel(capture);
@@ -77,7 +71,7 @@ export class CapturePart {
 
   captureLastAnswer() {
     if (!this.aiFrame || !this.aiFrame.contentWindow) {
-      this.showNotification('⚠️ No AI chat loaded to capture from');
+      this.showProblem('No AI chat loaded to capture from');
       return;
     }
 
@@ -88,7 +82,7 @@ export class CapturePart {
     this._captureTimeout = setTimeout(() => {
       if (this._pendingCaptureId === requestId) {
         this._pendingCaptureId = null;
-        this.showNotification('⚠️ Could not read the answer. Let it finish, then retry.');
+        this.showProblem('Could not read the answer. Let it finish, then retry.');
       }
     }, 4000);
 
@@ -101,7 +95,7 @@ export class CapturePart {
 
     let answer = (data.text || '').trim();
     if (!answer) {
-      this.showNotification('⚠️ The answer looked empty');
+      this.showProblem('The answer looked empty');
       return;
     }
     if (answer.length > 100000) answer = answer.slice(0, 100000) + '\n\n…[truncated]';
@@ -125,12 +119,12 @@ export class CapturePart {
       topic: (this._readingContext && Date.now() - this._readingContext.ts < 3600000) ? this._readingContext.label : ''
     };
 
-    await this.addHistoryEntry(entry);
+    if (!(await this.addHistoryEntry(entry))) return;
     this._lastCapturedEntry = entry;
 
 
-    const note = data.generating ? ' (still generating — may be partial)' : '';
-    this.showNotification('💾 Answer saved to history' + note);
+    const note = data.generating ? ' (still being written, may be partial)' : '';
+    this.showNotification('Answer saved' + note);
 
     if (this.historyPanel && !this.historyPanel.classList.contains('hidden')) {
       this.renderHistory();

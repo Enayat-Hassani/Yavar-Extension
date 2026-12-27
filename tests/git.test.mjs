@@ -126,6 +126,14 @@ test('ignore rules: globs, folders, anchoring, nesting and negation', () => {
   ]);
 });
 
+test('ignore rules: classes, escapes, and nothing back out of an ignored folder', () => {
+  const ignored = ignoreRules([{ dir: '', text: '*.py[cod]\ntmp[!0-9]\n\\#notes\nlogs/\n!logs/keep.txt\nout/*\n!out/keep.txt\n[\n' }]);
+  for (const p of ['a.pyc', 'x/b.pyo', 'tmpa', '#notes', 'logs/keep.txt', 'logs/a/b.txt', 'out/a.txt']) assert.equal(ignored(p), true, p);
+  // (a file named logs is not the folder)
+  for (const p of ['a.py', 'tmp1', 'notes', 'out/keep.txt', 'logs']) assert.equal(ignored(p), false, p);
+  assert.equal(ignored('logs', true), true);
+});
+
 test('lineEdits finds the shortest edit', () => {
   assert.deepEqual(lineEdits(['a', 'b', 'c'], ['a', 'x', 'c', 'd']), [' ', '-', '+', ' ', '+']);
   assert.deepEqual(lineEdits([], ['a']), ['+']);
@@ -206,4 +214,60 @@ test('a commit\'s diff turns its parent into it: added, changed and deleted file
   assert.match(await commitDiff(repo, null, one.sha), /new file mode[^]*\+line 1 a/);
   rmSync(dir, { recursive: true });
   rmSync(copy, { recursive: true });
+});
+
+test('work not pushed starts where the branch left the remote one, so a teammate\'s commits are not deletions', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yavar-git-'));
+  run(dir, 'init', '-q', '-b', 'main');
+  put(dir, 'a.txt', 'one\n');
+  run(dir, 'add', '-A');
+  run(dir, 'commit', '-q', '-m', 'one');
+  const left = run(dir, 'rev-parse', 'HEAD').trim();
+  run(dir, 'checkout', '-q', '-b', 'theirs');
+  put(dir, 'theirs.txt', 'theirs\n');
+  run(dir, 'add', '-A');
+  run(dir, 'commit', '-q', '-m', 'theirs');
+  const remote = run(dir, 'rev-parse', 'HEAD').trim();
+  run(dir, 'checkout', '-q', 'main');
+  put(dir, 'mine.txt', 'mine\n');
+  run(dir, 'add', '-A');
+  run(dir, 'commit', '-q', '-m', 'mine');
+  const mine = run(dir, 'rev-parse', 'HEAD').trim();
+  const repo = gitRepo(gitOf(dir));
+  assert.equal(await repo.mergeBase(mine, remote), left);
+  assert.equal(await repo.mergeBase(left, remote), left);   // only behind
+  assert.equal(await repo.mergeBase(mine, left), left);     // only ahead
+  assert.equal(await repo.mergeBase(mine, mine), mine);
+  const { diff, files } = await workingDiff(repo, await repo.mergeBase(mine, remote), workOf(dir));
+  assert.equal(files, 1);
+  assert.match(diff, /\+mine/);
+
+  // Merged since: the base is the remote's own commit
+  run(dir, 'merge', '-q', '--no-edit', 'theirs');
+  assert.equal(await repo.mergeBase(run(dir, 'rev-parse', 'HEAD').trim(), remote), remote);
+
+  run(dir, 'checkout', '-q', '--orphan', 'other');
+  run(dir, 'commit', '-q', '-m', 'unrelated');
+  assert.equal(await repo.mergeBase(run(dir, 'rev-parse', 'HEAD').trim(), remote), null);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('files checked out with CRLF show only what changed; a file committed with CRLF is compared as it is', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yavar-git-'));
+  run(dir, 'init', '-q', '-b', 'main');
+  run(dir, 'config', 'core.autocrlf', 'false');
+  put(dir, 'same.txt', 'one\ntwo\n');
+  put(dir, 'edited.txt', 'one\ntwo\nthree\n');
+  put(dir, 'crlf.txt', 'one\r\ntwo\r\n');
+  run(dir, 'add', '-A');
+  run(dir, 'commit', '-q', '-m', 'one');
+  put(dir, 'same.txt', 'one\r\ntwo\r\n');
+  put(dir, 'edited.txt', 'one\r\n2\r\nthree\r\n');
+  put(dir, 'crlf.txt', 'one\r\ntwo\n');
+  const repo = gitRepo(gitOf(dir));
+  const { diff, files } = await workingDiff(repo, (await repo.state()).sha, workOf(dir));
+  assert.equal(files, 2);
+  const changed = diff.split('\n').filter(l => /^[-+](?![-+])/.test(l));
+  assert.deepEqual(changed, ['-two\r', '+two', '-two', '+2']);
+  rmSync(dir, { recursive: true, force: true });
 });

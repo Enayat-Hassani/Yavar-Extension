@@ -1,6 +1,6 @@
 // Command Handler (Keyboard Shortcuts)
 
-import { openPanel } from './panel.js';
+import { openPanel, handToPanel } from './panel.js';
 
 export const CommandHandler = {
   // `tab` comes with the command event; only query when it's missing, since
@@ -53,7 +53,7 @@ export const CommandHandler = {
   toggleNotes(tab) {
     if (!tab) return;
     openPanel({ windowId: tab.windowId });
-    chrome.storage.session.set({ pendingAction: 'notes' });
+    handToPanel(tab.windowId, { pendingAction: 'notes' });
   },
 
   async triggerLearn(tab) {
@@ -80,7 +80,7 @@ export const CommandHandler = {
             z-index: 2147483647;
             box-shadow: 0 4px 12px rgba(0,0,0,0.3);
           `;
-          notification.textContent = '⚠️ Open a GitHub repository to use this feature';
+          notification.textContent = 'Open a GitHub repository to use this feature';
           document.body.appendChild(notification);
           setTimeout(() => notification.remove(), 3000);
         }
@@ -89,6 +89,6 @@ export const CommandHandler = {
     }
     
     openPanel({ windowId: tab.windowId });
-    chrome.storage.session.set({ pendingAction: 'explain_repo' });
+    handToPanel(tab.windowId, { pendingAction: 'explain_repo' });
   }
 };

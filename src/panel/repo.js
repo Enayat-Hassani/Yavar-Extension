@@ -4,6 +4,7 @@
 // Its methods join YavarSidePanel's (see the end of sidepanel.js), so `this` is the panel.
 
 import { idbGet, idbSet } from '../utils/idb.js';
+import { folderId, folderById } from '../utils/folders.js';
 import {
   parseGitHubUrl,
   refCandidates,
@@ -25,6 +26,14 @@ import {
   LINE_NUMBER_NOTE,
   NEED_RULE
 } from '../utils/github.js';
+import { ignoreRules } from '../utils/git.js';
+import { isSearchable, untarText, MAX_PROJECT } from '../utils/search.js';
+
+// GitHub lists up to 100,000 files and folders in one call; a folder is read
+// one by one, so it stops sooner
+const MAX_ENTRIES = 100000;
+const MAX_LOCAL = 40000;
+const TREE_AGE = 30 * 60 * 1000;   // a file list older than this is asked for again
 
 export class RepoPart {
   // ---- GitHub auth (optional personal access token, stored locally) ----
@@ -53,9 +62,9 @@ export class RepoPart {
     if (res.ok) return res;
     const err = new Error(
       res.status === 403 || res.status === 429
-        ? (token ? 'GitHub rate limit or access denied' : 'GitHub rate limit hit (60/hr without a token), add a free token in Settings')
+        ? (token ? 'GitHub rate limit or access denied' : 'GitHub rate limit hit (60/hr without a token), add a free token in Settings → Data & access')
         : res.status === 404
-          ? (token ? notFound : 'not found (private repo? add a GitHub token in Settings)')
+          ? (token ? notFound : 'not found (private repo? add a GitHub token in Settings → Data & access)')
           : 'GitHub ' + res.status);
     err.status = res.status;
     throw err;
@@ -124,24 +133,38 @@ export class RepoPart {
   async loadRepoTree(owner, repo, ref = 'HEAD') {
     const key = `tree:${owner}/${repo}@${ref}`;
     this._treeCache = this._treeCache || new Map();
-    if (this._treeCache.has(key)) return this._treeCache.get(key);
+    const kept = this._treeCache.get(key);
+    const fresh = (t) => t && Date.now() - t.ts < TREE_AGE;
+    if (fresh(kept)) return kept;
     try {
       const cached = (await chrome.storage.session.get(key))[key];
-      if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+      if (fresh(cached)) {
         this._treeCache.set(key, cached);
         return cached;
       }
     } catch (e) { /* session storage unavailable */ }
 
-    const res = await this.ghApi(`repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
-      { notFound: 'repo or branch not found' });
-    const data = await res.json();
+    let data;
+    try {
+      const res = await this.ghApi(`repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+        { notFound: 'repo or branch not found' });
+      data = await res.json();
+    } catch (e) {
+      // Offline or out of requests: the old list is better than none
+      if (kept && e.status !== 404 && e.status !== 422) return kept;
+      throw e;
+    }
+    const all = data.tree || [];
     const tree = {
-      owner, repo, ref, ts: Date.now(), truncated: !!data.truncated,
-      items: (data.tree || []).slice(0, 8000).map(i => ({ path: i.path, type: i.type, size: i.size }))
+      owner, repo, ref, ts: Date.now(), truncated: !!data.truncated || all.length > MAX_ENTRIES,
+      items: all.slice(0, MAX_ENTRIES).map(i => ({ path: i.path, type: i.type, size: i.size }))
     };
     this._treeCache.set(key, tree);
-    try { await chrome.storage.session.set({ [key]: tree }); } catch (e) { /* too big or unavailable */ }
+    // Session storage is 10 MB for everything, conversations included: a very
+    // long list stays in memory only
+    if (tree.items.length <= 8000) {
+      try { await chrome.storage.session.set({ [key]: tree }); } catch (e) { /* full or unavailable */ }
+    }
     return tree;
   }
 
@@ -166,7 +189,6 @@ export class RepoPart {
     }
     if (!tree) tree = await this.loadRepoTree(gh.owner, gh.repo, 'HEAD');
 
-    const sameRepo = this.repoTree && this.repoTree.owner === gh.owner && this.repoTree.repo === gh.repo;
     this.repoTree = { ...tree, ...this.deriveTree(tree) };
     this.activeRepoFile = gh.kind === 'blob' && activePath && this.repoTree.fileSet.has(activePath)
       ? { path: activePath, lines: gh.lines }
@@ -177,6 +199,65 @@ export class RepoPart {
 
   refLabel(ref) {
     return !ref || ref === 'HEAD' ? 'default branch' : (/^[0-9a-f]{40}$/i.test(ref) ? ref.slice(0, 7) : ref);
+  }
+
+  // Said wherever files are chosen, when some of the project isn't listed
+  cutNote() {
+    const t = this.repoTree;
+    return t?.truncated ? `This project is too big to list whole. Yavar has the first ${t.items.length.toLocaleString('en')} files and folders, so some are missing.` : '';
+  }
+
+  // The project's readable files with their text, for searching inside them:
+  // [[path, text]], or null when it is too big. A folder is read from disk
+  // each time; a GitHub repository is downloaded once as an archive, which
+  // costs none of the hourly requests. Files with secrets are left out.
+  async projectText(tree = this.repoTree) {
+    if (tree.source === 'local') {
+      const paths = tree.items.filter(i => i.type === 'blob' && isSearchable(i.path, i.size));
+      if (paths.reduce((sum, i) => sum + (i.size || 0), 0) > MAX_PROJECT) return null;
+      const handles = this.localFiles;
+      const files = [];
+      for (let i = 0; i < paths.length; i += 64) {
+        files.push(...await Promise.all(paths.slice(i, i + 64).map(async ({ path }) => {
+          try {
+            const h = handles.get(path);
+            return [path, await (h.getFile ? await h.getFile() : h).text()];
+          } catch (e) { return null; }   // deleted since the folder was opened
+        })));
+      }
+      return files.filter(Boolean);
+    }
+    // The archive holds images and data too, so all of it counts
+    if (tree.truncated || tree.items.reduce((sum, i) => sum + (i.size || 0), 0) > MAX_PROJECT) return null;
+    const of = `${tree.owner}/${tree.repo}@${tree.ref}:${tree.ts}`;
+    if (this._projectText?.of !== of) {
+      const files = this.fetchArchive(tree);
+      this._projectText = { of, files };   // one project at a time
+      files.catch(() => { if (this._projectText?.files === files) this._projectText = null; });
+    }
+    return this._projectText.files;
+  }
+
+  async fetchArchive({ owner, repo, ref }) {
+    const signal = AbortSignal.timeout(30000);
+    let res = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/${encodePath(ref)}`, { signal, credentials: 'omit' });
+    // A private repository: the API gives the archive to its token
+    if (!res.ok && (await this.getGithubToken())) res = await this.ghApi(`repos/${owner}/${repo}/tarball/${encodePath(ref)}`);
+    if (!res.ok) throw new Error(`GitHub ${res.status}`);
+    const chunks = [];
+    let size = 0;
+    const reader = res.body.pipeThrough(new DecompressionStream('gzip')).getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > MAX_PROJECT * 2) { reader.cancel(); throw new Error('too big to search'); }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) { bytes.set(c, at); at += c.length; }
+    return untarText(bytes);
   }
 
   // The chat a project's reading goes to (claimChat): the map and its files' walks
@@ -319,7 +400,7 @@ export class RepoPart {
       } });
       await this.showReaderTab();
     } catch (e) {
-      this.showNotification('⚠️ Could not open ' + path.split('/').pop() + ': ' + e.message);
+      this.showProblem('Could not open ' + path.split('/').pop() + ': ' + e.message);
     }
   }
 
@@ -330,8 +411,7 @@ export class RepoPart {
     const t = this.repoTree;
     if (r.source === 'local') {
       if (t?.source === 'local' && t.repo === r.repo && this.localRoot) return true;
-      const recent = ((await idbGet('recentFolders')) || []).map(x => x.handle);
-      const handle = [await idbGet('lastFolder'), ...recent].find(h => h?.name === r.repo);
+      const handle = await folderById(r.repo);
       if (!handle || (await handle.queryPermission({ mode: 'read' })) !== 'granted') return false;
       return this.openLocalFolder({ handle });
     }
@@ -374,11 +454,11 @@ export class RepoPart {
   async quickAddActiveFile(mode = null) {
     try {
       if (!(await this.ensureRepoTree()) || !this.activeRepoFile) {
-        this.showNotification('⚠️ Open a file on GitHub first');
+        this.showProblem('Open a file on GitHub first');
         return;
       }
     } catch (e) {
-      this.showNotification('⚠️ ' + e.message);
+      this.showProblem(e.message);
       return;
     }
     const { path, lines } = this.activeRepoFile;
@@ -416,6 +496,7 @@ export class RepoPart {
   // chosen from the recent list. Otherwise the system folder picker opens.
   async openLocalFolder({ reuse = false, handle: chosen = null } = {}) {
     let tree;
+    let id = '';   // what tells this folder from another with its name
     try {
       if (window.showDirectoryPicker) {
         let handle = chosen || (reuse ? await idbGet('lastFolder') : null);
@@ -425,7 +506,7 @@ export class RepoPart {
         }
         if (!handle) handle = await window.showDirectoryPicker({ id: 'yavar-reader', mode: 'read' });
         idbSet('lastFolder', handle);
-        await this.rememberFolder(handle);
+        id = await this.rememberFolder(handle);
         this.localRoot = handle;
         this.showNotification(`Reading ${handle.name}…`);
         tree = await this.scanDirectoryHandle(handle);
@@ -433,7 +514,7 @@ export class RepoPart {
         const files = await this.pickFolderViaInput();
         if (!files) return false;
         this.localRoot = null;
-        tree = this.treeFromFileList(files);
+        tree = await this.treeFromFileList(files);
       }
     } catch (e) {
       if (e?.name === 'AbortError') return false; // picker cancelled
@@ -446,7 +527,7 @@ export class RepoPart {
     }
 
     this.repoTree = {
-      source: 'local', owner: '', repo: tree.name, ref: '', truncated: tree.truncated,
+      source: 'local', owner: '', repo: id || tree.name, ref: '', truncated: tree.truncated,
       items: tree.items, ...this.deriveTree(tree)
     };
     this.localFiles = tree.files;
@@ -457,23 +538,37 @@ export class RepoPart {
     return true;
   }
 
-  // Walk a directory handle, skipping heavy/generated folders and secrets
-  async scanDirectoryHandle(root, limit = 8000) {
+  // Walk a directory handle, skipping heavy/generated folders, secrets and
+  // what git ignores: private notes and logs are ignored for a reason, and
+  // what isn't in the tree is never searched or sent
+  async scanDirectoryHandle(root, limit = MAX_LOCAL) {
     const items = [];
     const files = new Map();
     const sizeReads = [];
     let truncated = false;
-    const queue = [[root, '']];
+    const textOf = async (dir, ...path) => {
+      try {
+        for (const p of path.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+        return await (await (await dir.getFileHandle(path.at(-1))).getFile()).text();
+      } catch (e) { return ''; }
+    };
+    const exclude = [{ dir: '', text: await textOf(root, '.git', 'info', 'exclude') }];
+    const queue = [[root, '', exclude, ignoreRules(exclude)]];
     for (let q = 0; q < queue.length && !truncated; q++) {   // index, not shift(): O(1)
-      const [dir, prefix] = queue[q];
+      let [dir, prefix, sources, isIgnored] = queue[q];
+      const own = await textOf(dir, '.gitignore');
+      if (own) {
+        sources = [...sources, { dir: prefix.slice(0, -1), text: own }];
+        isIgnored = ignoreRules(sources);
+      }
       for await (const [name, handle] of dir.entries()) {
         if (items.length >= limit) { truncated = true; break; }
         const path = prefix + name;
         if (handle.kind === 'directory') {
-          if (LOCAL_SKIP_DIRS.has(name)) continue;
+          if (LOCAL_SKIP_DIRS.has(name) || isIgnored(path, true)) continue;
           items.push({ path, type: 'tree' });
-          queue.push([handle, path + '/']);
-        } else if (!isSecretPath(path)) {
+          queue.push([handle, path + '/', sources, isIgnored]);
+        } else if (!isSecretPath(path) && !isIgnored(path)) {
           const item = { path, type: 'blob', size: null };
           items.push(item);
           files.set(path, handle);
@@ -503,19 +598,31 @@ export class RepoPart {
     });
   }
 
-  treeFromFileList(fileList, limit = 8000) {
+  async treeFromFileList(fileList, limit = MAX_LOCAL) {
     const items = [];
     const files = new Map();
     const dirs = new Set();
     let name = '';
     let truncated = false;
+    const inFolder = (f) => (f.webkitRelativePath || f.name).split('/').slice(1).join('/');
+    const sources = [];
+    for (const f of fileList) {
+      const path = inFolder(f);
+      if (path === '.git/info/exclude') sources.unshift({ dir: '', text: await f.text() });
+      else if (/(^|\/)\.gitignore$/.test(path) && !path.split('/').some(d => LOCAL_SKIP_DIRS.has(d))) {
+        sources.push({ dir: path.slice(0, -'.gitignore'.length).replace(/\/$/, ''), text: await f.text() });
+      }
+    }
+    // A nested file's rules come after its parents', so they win
+    sources.sort((a, b) => a.dir.length - b.dir.length);
+    const isIgnored = ignoreRules(sources);
     for (const f of fileList) {
       const parts = (f.webkitRelativePath || f.name).split('/');
       name = name || parts[0];
       const rel = parts.slice(1);
       if (!rel.length || rel.slice(0, -1).some(d => LOCAL_SKIP_DIRS.has(d))) continue;
       const path = rel.join('/');
-      if (isSecretPath(path)) continue;
+      if (isSecretPath(path) || isIgnored(path)) continue;
       if (items.length >= limit) { truncated = true; break; }
       for (let i = 1; i < rel.length; i++) {
         const d = rel.slice(0, i).join('/');
@@ -527,8 +634,20 @@ export class RepoPart {
     return { name: name || 'folder', items, files, truncated };
   }
 
+  // A file git tracks though it ignores its name isn't in the tree, but
+  // Changes can open it: you clicked it
+  async fileOutsideTree(path) {
+    if (!this.localRoot || isSecretPath(path)) return null;
+    try {
+      let dir = this.localRoot;
+      const parts = path.split('/');
+      for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+      return await dir.getFileHandle(parts.at(-1));
+    } catch (e) { return null; }
+  }
+
   async readLocalFile(path, maxChars) {
-    const entry = this.localFiles?.get(path);
+    const entry = this.localFiles?.get(path) || await this.fileOutsideTree(path);
     if (!entry) throw new Error('file not found');
     let file;
     try {
@@ -540,16 +659,17 @@ export class RepoPart {
     return this.truncateText(await file.text(), maxChars);
   }
 
-  // The last few folders opened, newest first, for "Read a project folder"
+  // The last few folders opened, newest first, for "Read a project folder".
+  // Resolves to the folder's id (utils/folders.js).
   async rememberFolder(handle) {
-    const recent = (await idbGet('recentFolders')) || [];
+    const id = await folderId(handle);
     const others = [];
-    for (const r of recent) {
-      let same = r.name === handle.name;
-      try { same = same && await r.handle.isSameEntry(handle); } catch (e) { /* treat same name as same */ }
-      if (!same) others.push(r);
+    for (const r of (await idbGet('recentFolders')) || []) {
+      const name = await folderId(r.handle);
+      if (name !== id) others.push({ ...r, name });
     }
-    await idbSet('recentFolders', [{ name: handle.name, handle, ts: Date.now() }, ...others].slice(0, 6));
+    await idbSet('recentFolders', [{ name: id, handle, ts: Date.now() }, ...others].slice(0, 6));
+    return id;
   }
 
   // A small preview card for a README: first paragraph, plus one-click actions.
@@ -601,7 +721,7 @@ export class RepoPart {
     this._sendingFiles = true;
     const { repo } = this.repoTree;
     const repoName = this.repoDisplayName();
-    this.showNotification(`📄 Reading ${paths.length === 1 ? paths[0].split('/').pop() : paths.length + ' files'}…`);
+    this.showNotification(`Reading ${paths.length === 1 ? paths[0].split('/').pop() : paths.length + ' files'}…`);
 
     try {
       let files = await this.fetchRepoFilesMany(paths);
@@ -623,6 +743,7 @@ export class RepoPart {
       const brief = question && t ? await this.projectBriefFor(packProject) : '';
       if (brief) question = `${brief}\n\n${question}`;
       if (question) question += `\n\n${NEED_RULE}`;
+      const whole = lines ? [] : files.map(f => f.path);   // a few lines of a file: the rest can still be asked for
       const totalChars = files.reduce((n, f) => n + f.content.length, 0);
 
       const modeLabel = READ_MODES.find(m => m.id === mode)?.label || 'Explain';
@@ -637,14 +758,14 @@ export class RepoPart {
             : files.length <= 3 ? files.map(f => f.path.split('/').pop()).join(', ') : `${files.length} files`,
           title: files.map(f => f.path).join('\n'), filename: fname, content: this.packFor(files),
           what: single ? what : `${files.length} files from ${repoName} (${files.map(f => f.path).join(', ')}) with a map of the repository`,
-          repo: repoName
+          repo: repoName, project: packProject, paths: whole
         });
         this.threadInput?.focus();
       } else if (single && single.content.length <= 4000) {
         // Small single file: inline, so the code is visible in the chat
         const block = `\`${single.path}\`${single.lines ? ` (lines ${single.lines.start}-${single.lines.end})` : ''} from ${repoName}. ` +
           `${LINE_NUMBER_NOTE}\n\n${fencedFile(single)}`;
-        this.askInThread({ title: modeLabel, sub: repoName, label, prompt: `${block}\n\n${question}`, project: packProject });
+        this.askInThread({ title: modeLabel, sub: repoName, label, prompt: `${block}\n\n${question}`, project: packProject, paths: whole });
       } else {
         // Several (or big) files: ONE attachment with a repo map, then the question
         const fname = single
@@ -653,17 +774,16 @@ export class RepoPart {
         question = `The attached "${fname}" contains ${single ? what : `${files.length} files from ${repoName}`}` +
           `${single ? '' : ` (${files.map(f => f.path).join(', ')})`}, starting with a map of the repository.\n\n${question}`;
         this.askInThread({ title: modeLabel, sub: repoName, label, prompt: question,
-          attachments: [{ filename: fname, content: this.packFor(files) }], project: packProject });
+          attachments: [{ filename: fname, content: this.packFor(files) }], project: packProject, paths: whole });
       }
 
       await this.markRead(files.map(f => f.path));
       this._readingContext = { label: repoName, ts: Date.now() };
       const size = `~${formatCount(estimateTokens(totalChars))} tokens`;
-      this.showNotification(failed.length
-        ? `⚠️ Sent ${files.length}, skipped ${failed.length} (${failed[0].error})`
-        : `📎 ${question ? 'Sent' : 'Attached'} ${files.length === 1 ? files[0].path.split('/').pop() : files.length + ' files'} (${size})`);
+      if (failed.length) this.showProblem(`Sent ${files.length}, skipped ${failed.length} (${failed[0].error})`);
+      else this.showNotification(`${question ? 'Sent' : 'Attached'} ${files.length === 1 ? files[0].path.split('/').pop() : files.length + ' files'} (${size})`);
     } catch (e) {
-      this.showNotification('⚠️ Could not read: ' + e.message);
+      this.showProblem('Could not read: ' + e.message);
     } finally {
       this._sendingFiles = false;
       }

@@ -104,3 +104,8 @@ test('headings go two levels down in the sidebar, and keep their level in a page
   assert.match(renderMarkdown('# A\n\n## B', { headingShift: 0 }).html, /<h1>A<\/h1>\s*<h2>B<\/h2>/);
   assert.match(renderMarkdown('##### E').html, /<h6>E<\/h6>/);
 });
+
+test('inline code inside a link shows, and odd characters in an answer can not break it', () => {
+  assert.match(renderMarkdown('See [`total()`](https://e.org/a).').html, /<a href="https:\/\/e\.org\/a"[^>]*><code>total\(\)<\/code><\/a>/);
+  assert.equal(renderMarkdown('a \u00000\u0000 b').html, '<p>a 0 b</p>');
+});
