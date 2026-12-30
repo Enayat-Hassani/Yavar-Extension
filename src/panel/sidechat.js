@@ -19,7 +19,9 @@ export class SideChat {
     this.frame.className = 'side-chat';
     // Same powers as the main frame (sidepanel.html #ai-frame)
     this.frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-storage-access-by-user-activation');
-    this.frame.setAttribute('allow', 'clipboard-write');
+    // Chrome lets a framed site focus its message box only after a click, or with this;
+    // a panel opened by itself for a job (background.js) has had no click
+    this.frame.setAttribute('allow', 'clipboard-write; focus-without-user-activation');
     // Hidden until the chat view shows it (layoutChats in labs.js)
     this.frame.setAttribute('aria-hidden', 'true');
     this.frame.tabIndex = -1;

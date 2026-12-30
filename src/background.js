@@ -434,7 +434,11 @@ chrome.alarms.onAlarm.addListener(async ({ name }) => {
     const res = await fetch('http://127.0.0.1:47615/panel-wanted');
     if (res.status !== 200) return;
     const url = chrome.runtime.getURL('sidepanel.html');
-    if ((await chrome.tabs.query({ url })).length) return;
-    await chrome.tabs.create({ url, active: false });
+    const open = await chrome.tabs.query({ url });
+    // Memory Saver may have unloaded the tab: it's listed but nothing runs in it. Reloaded
+    // out of sight it gets no size and its chat can't be typed in, so a new one takes its place.
+    if (open.some(t => !t.discarded)) return;
+    await chrome.tabs.create({ url, active: false, ...(open[0] && { windowId: open[0].windowId, index: open[0].index }) });
+    if (open.length) await chrome.tabs.remove(open.map(t => t.id));
   } catch (e) { /* no server running */ }
 });

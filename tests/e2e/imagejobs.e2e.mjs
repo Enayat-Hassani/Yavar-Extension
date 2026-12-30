@@ -121,3 +121,18 @@ test('jobs of one thread go on in the same chat; a text job gets a new one, with
     assert.deepEqual(b.errors, []);
   } finally { await b.close(); }
 });
+
+// Chrome keeps a framed site from taking focus until you click, unless the panel
+// allows it. A panel opened by itself for a job is never clicked.
+test('a job runs in a panel nobody has clicked', async () => {
+  const b = await launch();
+  try {
+    const page = await openPanel(b);
+    const reports = await page.evaluate(async () => {
+      await window.__panel.runImageJob({ id: 'j1', kind: 'text', site: 'chatgpt', prompt: 'hello', attach: 0 });
+      return window.__reports;
+    });
+    assert.deepEqual(reports, [{ what: 'j1/text', type: '', text: 'chatgpt.com answer 1 to: hello' }]);
+    assert.deepEqual(b.errors, []);
+  } finally { await b.close(); }
+});
